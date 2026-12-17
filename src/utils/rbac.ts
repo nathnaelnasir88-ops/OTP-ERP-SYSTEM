@@ -27,6 +27,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, AppModule[]> = {
     'reports',
     'settings'
   ],
+  'Production Supervisor': [
+    'dashboard',
+    'messages',
+    'projects',
+    'crm',
+    'smm',
+    'advertising',
+    'reports',
+    'settings'
+  ],
   'Finance Manager': [
     'dashboard',
     'messages',
@@ -69,10 +79,56 @@ export const ROLE_PERMISSIONS: Record<UserRole, AppModule[]> = {
     'projects',
     'settings'
   ],
+  'Content Developer (Video)': [
+    'dashboard',
+    'messages',
+    'projects',
+    'settings'
+  ],
+  'Cinematographer': [
+    'dashboard',
+    'messages',
+    'projects',
+    'settings'
+  ],
+  'Video Editor': [
+    'dashboard',
+    'messages',
+    'projects',
+    'settings'
+  ],
+  'Graphic Designer': [
+    'dashboard',
+    'messages',
+    'projects',
+    'smm',
+    'settings'
+  ],
+  'Web Developer': [
+    'dashboard',
+    'messages',
+    'projects',
+    'settings'
+  ],
+  'Brand Strategist': [
+    'dashboard',
+    'messages',
+    'projects',
+    'smm',
+    'settings'
+  ],
+  'Ads Specialist': [
+    'dashboard',
+    'messages',
+    'projects',
+    'advertising',
+    'settings'
+  ],
   'Media Buyer': [
     'dashboard',
     'messages',
     'advertising',
+    'projects',
     'reports',
     'settings'
   ],

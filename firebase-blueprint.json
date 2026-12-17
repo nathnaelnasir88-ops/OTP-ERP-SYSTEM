@@ -8,7 +8,7 @@
         "id": { "type": "string" },
         "email": { "type": "string" },
         "fullName": { "type": "string", "maxLength": 100 },
-        "role": { "type": "string", "enum": ["Super Administrator", "Managing Director", "Finance Manager", "Marketing Manager", "Project Manager", "Social Media Manager", "Designer / Content Creator", "Media Buyer", "HR Manager", "Employee"] },
+        "role": { "type": "string", "enum": ["Super Administrator", "Managing Director", "Production Supervisor", "Finance Manager", "Marketing Manager", "Project Manager", "Social Media Manager", "Designer / Content Creator", "Content Developer (Video)", "Cinematographer", "Video Editor", "Graphic Designer", "Web Developer", "Brand Strategist", "Ads Specialist", "Media Buyer", "HR Manager", "Employee"] },
         "department": { "type": "string" },
         "avatarUrl": { "type": "string" },
         "status": { "type": "string", "enum": ["Active", "Inactive"] },
@@ -77,6 +77,11 @@
         "status": { "type": "string", "enum": ["Planning", "Active", "On Hold", "In Review", "Completed", "Cancelled"] },
         "progressPercentage": { "type": "number" },
         "deliverables": { "type": "string" },
+        "serviceLine": { "type": "string", "enum": ["Video Production", "Graphics", "Website Development", "Branding", "Ads Management"] },
+        "deliveryNote": { "type": "string" },
+        "deliveredAt": { "type": "string" },
+        "billingInvoiceId": { "type": "string" },
+        "isArchived": { "type": "boolean" },
         "createdAt": { "type": "string" }
       },
       "required": ["id", "projectId", "name", "clientId", "status"]

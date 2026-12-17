@@ -867,11 +867,19 @@ export const SettingsModule: React.FC = () => {
                   >
                     <option value="Super Administrator">Super Administrator</option>
                     <option value="Managing Director">Managing Director</option>
+                    <option value="Production Supervisor">Production Supervisor (ROL-01)</option>
+                    <option value="Content Developer (Video)">Content Developer (Video) (ROL-02)</option>
+                    <option value="Cinematographer">Cinematographer (ROL-03)</option>
+                    <option value="Video Editor">Video Editor (ROL-04)</option>
+                    <option value="Graphic Designer">Graphic Designer (ROL-05)</option>
+                    <option value="Web Developer">Web Developer (ROL-06)</option>
+                    <option value="Brand Strategist">Brand Strategist (ROL-07)</option>
+                    <option value="Ads Specialist">Ads Specialist (ROL-08)</option>
                     <option value="Finance Manager">Finance Manager</option>
                     <option value="Marketing Manager">Marketing Manager</option>
                     <option value="Project Manager">Project Manager</option>
                     <option value="Social Media Manager">Social Media Manager</option>
-                    <option value="Designer / Content Creator">Designer</option>
+                    <option value="Designer / Content Creator">Designer / Content Creator</option>
                     <option value="Media Buyer">Media Buyer</option>
                     <option value="HR Manager">HR Manager</option>
                     <option value="Employee">Employee</option>
@@ -1065,11 +1073,19 @@ export const SettingsModule: React.FC = () => {
                           >
                             <option value="Super Administrator">Super Administrator</option>
                             <option value="Managing Director">Managing Director</option>
+                            <option value="Production Supervisor">Production Supervisor (ROL-01)</option>
+                            <option value="Content Developer (Video)">Content Developer (Video) (ROL-02)</option>
+                            <option value="Cinematographer">Cinematographer (ROL-03)</option>
+                            <option value="Video Editor">Video Editor (ROL-04)</option>
+                            <option value="Graphic Designer">Graphic Designer (ROL-05)</option>
+                            <option value="Web Developer">Web Developer (ROL-06)</option>
+                            <option value="Brand Strategist">Brand Strategist (ROL-07)</option>
+                            <option value="Ads Specialist">Ads Specialist (ROL-08)</option>
                             <option value="Finance Manager">Finance Manager</option>
                             <option value="Marketing Manager">Marketing Manager</option>
                             <option value="Project Manager">Project Manager</option>
                             <option value="Social Media Manager">Social Media Manager</option>
-                            <option value="Designer / Content Creator">Designer</option>
+                            <option value="Designer / Content Creator">Designer / Content Creator</option>
                             <option value="Media Buyer">Media Buyer</option>
                             <option value="HR Manager">HR Manager</option>
                             <option value="Employee">Employee</option>
@@ -1166,11 +1182,19 @@ export const SettingsModule: React.FC = () => {
                       >
                         <option value="Super Administrator">Super Administrator</option>
                         <option value="Managing Director">Managing Director</option>
+                        <option value="Production Supervisor">Production Supervisor (ROL-01)</option>
+                        <option value="Content Developer (Video)">Content Developer (Video) (ROL-02)</option>
+                        <option value="Cinematographer">Cinematographer (ROL-03)</option>
+                        <option value="Video Editor">Video Editor (ROL-04)</option>
+                        <option value="Graphic Designer">Graphic Designer (ROL-05)</option>
+                        <option value="Web Developer">Web Developer (ROL-06)</option>
+                        <option value="Brand Strategist">Brand Strategist (ROL-07)</option>
+                        <option value="Ads Specialist">Ads Specialist (ROL-08)</option>
                         <option value="Finance Manager">Finance Manager</option>
                         <option value="Marketing Manager">Marketing Manager</option>
                         <option value="Project Manager">Project Manager</option>
                         <option value="Social Media Manager">Social Media Manager</option>
-                        <option value="Designer / Content Creator">Designer</option>
+                        <option value="Designer / Content Creator">Designer / Content Creator</option>
                         <option value="Media Buyer">Media Buyer</option>
                         <option value="HR Manager">HR Manager</option>
                         <option value="Employee">Employee</option>

@@ -20,6 +20,7 @@ import {
   UserTimeRewardRecord,
   RewardRedemption
 } from '../types';
+import { createWorkflowStagesForServiceLine } from '../utils/operationsWorkflow';
 
 export const defaultBrandTheme: BrandThemeConfig = {
   era: 'cognify-bento',
@@ -160,6 +161,62 @@ export const initialManagedAccounts: ManagedUserAccount[] = [
     avatarUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
     status: 'Active',
     createdAt: '2024-03-15T00:00:00.000Z'
+  },
+  {
+    id: 'usr-8',
+    fullName: 'Kidist Tsegaye',
+    username: 'kidist.ops',
+    email: 'kidist.t@opentechplc.com',
+    password: 'supervisor2024',
+    role: 'Production Supervisor',
+    department: 'Management',
+    position: 'Production Supervisor (ROL-01)',
+    phone: '+251 918 223344',
+    avatarUrl: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=150&auto=format&fit=crop&q=80',
+    status: 'Active',
+    createdAt: '2024-04-01T00:00:00.000Z'
+  },
+  {
+    id: 'usr-9',
+    fullName: 'Hanna Girma',
+    username: 'hanna.script',
+    email: 'hanna.g@opentechplc.com',
+    password: 'content2024',
+    role: 'Content Developer (Video)',
+    department: 'Video Production',
+    position: 'Video Content Developer & Scriptwriter (ROL-02)',
+    phone: '+251 919 334455',
+    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    status: 'Active',
+    createdAt: '2024-04-05T00:00:00.000Z'
+  },
+  {
+    id: 'usr-10',
+    fullName: 'Yonas Bekele',
+    username: 'yonas.cam',
+    email: 'yonas.b@opentechplc.com',
+    password: 'cinema2024',
+    role: 'Cinematographer',
+    department: 'Video Production',
+    position: 'Lead Cinematographer & DP (ROL-03)',
+    phone: '+251 955 012345',
+    avatarUrl: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=150&auto=format&fit=crop&q=80',
+    status: 'Active',
+    createdAt: '2024-04-10T00:00:00.000Z'
+  },
+  {
+    id: 'usr-11',
+    fullName: 'Bereket Alemu',
+    username: 'bereket.edit',
+    email: 'bereket.a@opentechplc.com',
+    password: 'editor2024',
+    role: 'Video Editor',
+    department: 'Video Production',
+    position: 'Senior Video Editor & Colorist (ROL-04)',
+    phone: '+251 920 445566',
+    avatarUrl: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80',
+    status: 'Active',
+    createdAt: '2024-04-12T00:00:00.000Z'
   }
 ];
 
@@ -400,43 +457,230 @@ export const initialLeads: Lead[] = [
   }
 ];
 
+const seedAssignees = {
+  'ROL-02': { id: 'emp-4', name: 'Hanna Girma' },
+  'ROL-03': { id: 'emp-5', name: 'Yonas Bekele' },
+  'ROL-04': { id: 'emp-5', name: 'Bereket Alemu' },
+  'ROL-05': { id: 'emp-4', name: 'Selamawit Kebede' },
+  'ROL-06': { id: 'emp-3', name: 'Abel Getachew' },
+  'ROL-07': { id: 'emp-3', name: 'Dawit Tadesse' },
+  'ROL-08': { id: 'emp-6', name: 'Biruk Hailu' }
+};
+
+function buildSeededVideoStages() {
+  const stages = createWorkflowStagesForServiceLine('Video Production', 'proj-1', '2024-10-01', seedAssignees);
+  stages[0] = {
+    ...stages[0],
+    status: 'In Progress',
+    history: [
+      {
+        id: 'hn-seed-1',
+        action: 'STARTED',
+        actorName: 'Hanna Girma',
+        actorRole: 'Content Developer (Video)',
+        actorRoleCode: 'ROL-02',
+        note: 'Started Stage 1 Pre-Production: analyzing Telebirr Q4 diaspora brief and scripting 60s commercial.',
+        timestamp: '2024-10-02 09:30'
+      }
+    ]
+  };
+  return stages;
+}
+
+function buildSeededBrandingStagesReadyForDelivery() {
+  const stages = createWorkflowStagesForServiceLine('Branding', 'proj-2', '2024-09-15', seedAssignees);
+  stages[0] = {
+    ...stages[0],
+    status: 'Approved',
+    completionNote: 'Completed Dashen Amole 2.0 fintech positioning deck, tone of voice & archetype matrix.',
+    externalDriveRef: 'https://drive.google.com/drive/folders/dashen-brand-audit',
+    qcNote: 'Positioning pillars align cleanly with Amole 2.0 mobile-first audience.',
+    confirmedAt: '2024-09-24 14:10',
+    confirmedBy: 'Dawit Tadesse',
+    approvedAt: '2024-09-25 10:00',
+    approvedBy: 'Kidist Tsegaye',
+    history: []
+  };
+  stages[1] = {
+    ...stages[1],
+    status: 'Approved',
+    completionNote: 'Delivered primary/secondary logo lockups, brand color tokens, and banking card mockups.',
+    externalDriveRef: 'https://drive.google.com/drive/folders/dashen-visual-identity',
+    qcNote: 'Logo legibility and contrast verified across dark/light surfaces.',
+    confirmedAt: '2024-10-04 16:40',
+    confirmedBy: 'Selamawit Kebede',
+    approvedAt: '2024-10-05 11:20',
+    approvedBy: 'Kidist Tsegaye',
+    history: []
+  };
+  stages[2] = {
+    ...stages[2],
+    status: 'Approved',
+    completionNote: 'Compiled 54-page Brand Guidelines Book + master SVG/EPS vector package.',
+    externalDriveRef: 'https://drive.google.com/drive/folders/dashen-brand-book-master',
+    qcNote: 'Final Brand Book passed Production Supervisor QC. Ready for Client Delivery.',
+    confirmedAt: '2024-10-18 15:00',
+    confirmedBy: 'Selamawit Kebede',
+    approvedAt: '2024-10-19 09:15',
+    approvedBy: 'Kidist Tsegaye',
+    history: []
+  };
+  return stages;
+}
+
+function buildSeededGraphicsStagesPendingQC() {
+  const stages = createWorkflowStagesForServiceLine('Graphics', 'proj-3', '2024-10-10', seedAssignees);
+  stages[0] = {
+    ...stages[0],
+    status: 'Approved',
+    completionNote: 'Completed Ride Commute Easy campaign messaging hierarchy & social carousel copy deck.',
+    externalDriveRef: 'https://drive.google.com/drive/folders/ride-gfx-brief',
+    confirmedAt: '2024-10-12 11:00',
+    confirmedBy: 'Dawit Tadesse',
+    approvedAt: '2024-10-12 11:00',
+    approvedBy: 'Auto-Unlocked (No QC Gate)',
+    history: []
+  };
+  stages[1] = {
+    ...stages[1],
+    status: 'Confirmed - Pending QC',
+    completionNote: 'Designed 12 hero promo carousels & Driver Hero visual frames in Figma. Ready for Supervisor QC review.',
+    externalDriveRef: 'https://www.figma.com/file/ride-commute-social-pack',
+    confirmedAt: '2024-10-20 17:15',
+    confirmedBy: 'Selamawit Kebede',
+    history: [
+      {
+        id: 'hn-seed-gfx-2',
+        action: 'CONFIRMED_DONE',
+        actorName: 'Selamawit Kebede',
+        actorRole: 'Graphic Designer',
+        actorRoleCode: 'ROL-05',
+        note: 'Designed 12 hero promo carousels & Driver Hero visual frames in Figma. Ready for Supervisor QC review.',
+        externalDriveRef: 'https://www.figma.com/file/ride-commute-social-pack',
+        eventCode: 'EVT_GFX_DESIGN_CONFIRMED',
+        timestamp: '2024-10-20 17:15'
+      }
+    ]
+  };
+  return stages;
+}
+
+function buildSeededWebsiteStages() {
+  const stages = createWorkflowStagesForServiceLine('Website Development', 'proj-5', '2024-10-12', seedAssignees);
+  stages[0] = {
+    ...stages[0],
+    status: 'Approved',
+    completionNote: 'Approved 8-page corporate sitemap, booking funnel UX wireframes & bilingual copy spec.',
+    externalDriveRef: 'https://www.figma.com/file/kuriftu-resort-wireframes',
+    qcNote: 'UX hierarchy and mobile booking flow approved.',
+    confirmedAt: '2024-10-18 13:00',
+    confirmedBy: 'Dawit Tadesse',
+    approvedAt: '2024-10-19 09:45',
+    approvedBy: 'Kidist Tsegaye',
+    history: []
+  };
+  stages[1] = {
+    ...stages[1],
+    status: 'In Progress',
+    history: []
+  };
+  return stages;
+}
+
+function buildSeededAdsStages() {
+  const stages = createWorkflowStagesForServiceLine('Ads Management', 'proj-6', '2024-10-20', seedAssignees);
+  stages[0] = {
+    ...stages[0],
+    status: 'Confirmed - Pending QC',
+    completionNote: 'Completed Meta + TikTok Q4 full-funnel media plan (60/40 split, target CPA 145 ETB, retargeting layers).',
+    externalDriveRef: 'https://docs.google.com/spreadsheets/d/telebirr-q4-media-plan',
+    confirmedAt: '2024-10-24 11:30',
+    confirmedBy: 'Biruk Hailu',
+    history: [
+      {
+        id: 'hn-seed-ads-1',
+        action: 'CONFIRMED_DONE',
+        actorName: 'Biruk Hailu',
+        actorRole: 'Ads Specialist',
+        actorRoleCode: 'ROL-08',
+        note: 'Completed Meta + TikTok Q4 full-funnel media plan (60/40 split, target CPA 145 ETB, retargeting layers).',
+        externalDriveRef: 'https://docs.google.com/spreadsheets/d/telebirr-q4-media-plan',
+        eventCode: 'EVT_ADS_PLAN_CONFIRMED',
+        timestamp: '2024-10-24 11:30'
+      }
+    ]
+  };
+  return stages;
+}
+
 export const initialProjects: Project[] = [
   {
     id: 'proj-1',
     projectId: 'PRJ-24-01',
-    name: 'Telebirr SuperApp Q4 Growth Blitz',
+    name: 'Telebirr SuperApp Q4 Commercial Film',
     clientId: 'cli-1',
     projectManagerId: 'emp-3',
     budget: 1500000,
-    spent: 890000,
+    spent: 420000,
     startDate: '2024-10-01',
     endDate: '2024-12-31',
     priority: 'Critical',
     status: 'Active',
-    progressPercentage: 65,
-    deliverables: '30 Video Reels, 45 Carousels, Influencer Collaborations, Meta & TikTok Ads',
+    progressPercentage: 8,
+    deliverables: '60s Hero Commercial Film, 16:9 TV Master & 9:16 TikTok/Reels Cutdowns',
+    serviceLine: 'Video Production',
+    workflowStages: buildSeededVideoStages(),
+    operationsEvents: [
+      {
+        id: 'evt-seed-1',
+        eventCode: 'EVT_PROJECT_INITIALIZED',
+        projectId: 'proj-1',
+        stageName: 'Pre-Production',
+        actorName: 'Kidist Tsegaye',
+        actorRoleCode: 'ROL-01',
+        summary: 'Production Supervisor initialized Video Production pipeline (Stages 2 & 3 locked sequentially).',
+        note: 'Assigned ROL-02 Hanna Girma, ROL-03 Yonas Bekele, ROL-04 Bereket Alemu.',
+        timestamp: '2024-10-01 09:00'
+      }
+    ],
     createdAt: '2024-09-28'
   },
   {
     id: 'proj-2',
     projectId: 'PRJ-24-02',
-    name: 'Dashen Amole 2.0 Rebranding Campaign',
+    name: 'Dashen Amole 2.0 Rebranding System',
     clientId: 'cli-2',
     projectManagerId: 'emp-3',
     budget: 1200000,
-    spent: 750000,
+    spent: 980000,
     startDate: '2024-09-15',
     endDate: '2024-11-30',
     priority: 'High',
     status: 'Active',
-    progressPercentage: 78,
-    deliverables: 'TV Commercial master, 6 Cutdowns for YouTube, Brand Guideline assets',
+    progressPercentage: 92,
+    deliverables: 'Brand Strategy Deck, Logo & Visual Identity System, 54-Page Brand Guidelines Book',
+    serviceLine: 'Branding',
+    workflowStages: buildSeededBrandingStagesReadyForDelivery(),
+    operationsEvents: [
+      {
+        id: 'evt-seed-2',
+        eventCode: 'EVT_BRD_BOOK_CONFIRMED',
+        projectId: 'proj-2',
+        stageName: 'Master Brand Guidelines Book',
+        actorName: 'Selamawit Kebede',
+        actorRoleCode: 'ROL-05',
+        summary: 'Master Brand Guidelines Book approved by Supervisor QC -> Ready for Final Client Delivery.',
+        note: 'Compiled 54-page Brand Guidelines Book + master SVG/EPS vector package.',
+        externalDriveRef: 'https://drive.google.com/drive/folders/dashen-brand-book-master',
+        timestamp: '2024-10-19 09:15'
+      }
+    ],
     createdAt: '2024-09-10'
   },
   {
     id: 'proj-3',
     projectId: 'PRJ-24-03',
-    name: 'Ride Commute Easy - Social Overhaul',
+    name: 'Ride Commute Easy — Social Graphics Pack',
     clientId: 'cli-3',
     projectManagerId: 'emp-3',
     budget: 800000,
@@ -444,10 +688,90 @@ export const initialProjects: Project[] = [
     startDate: '2024-10-10',
     endDate: '2024-12-15',
     priority: 'Medium',
-    status: 'Active',
-    progressPercentage: 50,
-    deliverables: '24 TikTok skits, weekly promo graphics, Driver Hero stories',
+    status: 'In Review',
+    progressPercentage: 54,
+    deliverables: '12 Promo Carousels, Driver Hero Visuals, OOH Print & Social Export Pack',
+    serviceLine: 'Graphics',
+    workflowStages: buildSeededGraphicsStagesPendingQC(),
+    operationsEvents: [
+      {
+        id: 'evt-seed-3',
+        eventCode: 'EVT_GFX_DESIGN_CONFIRMED',
+        projectId: 'proj-3',
+        stageName: 'Visual Design & Layout',
+        actorName: 'Selamawit Kebede',
+        actorRoleCode: 'ROL-05',
+        summary: 'Visual Design & Layout confirmed by Selamawit Kebede (ROL-05) -> Pending Production Supervisor QC Gate.',
+        note: 'Designed 12 hero promo carousels & Driver Hero visual frames in Figma.',
+        externalDriveRef: 'https://www.figma.com/file/ride-commute-social-pack',
+        timestamp: '2024-10-20 17:15'
+      }
+    ],
     createdAt: '2024-10-05'
+  },
+  {
+    id: 'proj-5',
+    projectId: 'PRJ-24-05',
+    name: 'Kuriftu Resorts Direct Booking Web Portal',
+    clientId: 'cli-4',
+    projectManagerId: 'emp-3',
+    budget: 950000,
+    spent: 380000,
+    startDate: '2024-10-12',
+    endDate: '2024-12-20',
+    priority: 'High',
+    status: 'Active',
+    progressPercentage: 39,
+    deliverables: 'Mobile-First Booking Web App, CMS Integration, Technical SEO & Launch QA',
+    serviceLine: 'Website Development',
+    workflowStages: buildSeededWebsiteStages(),
+    operationsEvents: [
+      {
+        id: 'evt-seed-5',
+        eventCode: 'EVT_WEB_SPEC_CONFIRMED',
+        projectId: 'proj-5',
+        stageName: 'Discovery, Sitemap & UI Wireframe',
+        actorName: 'Dawit Tadesse',
+        actorRoleCode: 'ROL-07',
+        summary: 'Discovery & UI Wireframe approved by Supervisor -> Unlocked Stage 2: Frontend & Backend Build.',
+        note: 'Approved 8-page corporate sitemap, booking funnel UX wireframes & bilingual copy spec.',
+        externalDriveRef: 'https://www.figma.com/file/kuriftu-resort-wireframes',
+        timestamp: '2024-10-19 09:45'
+      }
+    ],
+    createdAt: '2024-10-12'
+  },
+  {
+    id: 'proj-6',
+    projectId: 'PRJ-24-06',
+    name: 'Telebirr Diaspora Performance Ads Launch',
+    clientId: 'cli-1',
+    projectManagerId: 'emp-6',
+    budget: 720000,
+    spent: 190000,
+    startDate: '2024-10-20',
+    endDate: '2024-12-10',
+    priority: 'High',
+    status: 'In Review',
+    progressPercentage: 23,
+    deliverables: 'Full-Funnel Media Plan, Multi-Aspect Ad Creatives, Meta/TikTok Pixel & Live Launch',
+    serviceLine: 'Ads Management',
+    workflowStages: buildSeededAdsStages(),
+    operationsEvents: [
+      {
+        id: 'evt-seed-6',
+        eventCode: 'EVT_ADS_PLAN_CONFIRMED',
+        projectId: 'proj-6',
+        stageName: 'Audience Research & Media Plan',
+        actorName: 'Biruk Hailu',
+        actorRoleCode: 'ROL-08',
+        summary: 'Audience Research & Media Plan confirmed by Biruk Hailu (ROL-08) -> Pending Production Supervisor QC Gate.',
+        note: 'Completed Meta + TikTok Q4 full-funnel media plan (60/40 split, target CPA 145 ETB).',
+        externalDriveRef: 'https://docs.google.com/spreadsheets/d/telebirr-q4-media-plan',
+        timestamp: '2024-10-24 11:30'
+      }
+    ],
+    createdAt: '2024-10-20'
   },
   {
     id: 'proj-4',
@@ -463,6 +787,30 @@ export const initialProjects: Project[] = [
     status: 'Completed',
     progressPercentage: 100,
     deliverables: '4K Drone footage, Luxury Glamping Reels, Instagram aesthetic grid overhaul',
+    serviceLine: 'Video Production',
+    isArchived: true,
+    deliveryNote: 'Delivered final 4K ProRes & Instagram Reels master folder to Kuriftu GM; invoice billed.',
+    deliveryDriveRef: 'https://drive.google.com/drive/folders/kuriftu-entoto-final-delivery',
+    deliveredAt: '2024-10-15 16:00',
+    deliveredBy: 'Kidist Tsegaye',
+    billingInvoiceId: 'INV-2024-099',
+    workflowStages: createWorkflowStagesForServiceLine('Video Production', 'proj-4', '2024-08-01', seedAssignees).map((s) => ({
+      ...s,
+      status: 'Delivered'
+    })),
+    operationsEvents: [
+      {
+        id: 'evt-seed-4',
+        eventCode: 'EVT_CLIENT_DELIVERY_CONFIRMED',
+        projectId: 'proj-4',
+        actorName: 'Kidist Tsegaye',
+        actorRoleCode: 'ROL-01',
+        summary: 'Final Client Delivery confirmed by Kidist Tsegaye (ROL-01). Billing invoice triggered and project archived.',
+        note: 'Delivered final 4K ProRes & Instagram Reels master folder to Kuriftu GM; invoice billed.',
+        externalDriveRef: 'https://drive.google.com/drive/folders/kuriftu-entoto-final-delivery',
+        timestamp: '2024-10-15 16:00'
+      }
+    ],
     createdAt: '2024-07-25'
   }
 ];

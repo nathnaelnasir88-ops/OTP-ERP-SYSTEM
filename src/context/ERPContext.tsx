@@ -30,7 +30,9 @@ import {
   ChatChannel,
   ChatMessage,
   ChatAttachmentLink,
-  Department
+  Department,
+  ServiceLine,
+  OperationRoleCode
 } from '../types';
 import {
   applyEraToDocument,
@@ -72,6 +74,17 @@ import {
   mergeMessageIdempotent,
   toggleReactionOnMessage
 } from '../utils/chatUtils';
+import {
+  createWorkflowStagesForServiceLine,
+  ensureProjectWorkflow,
+  startStageWorkflow,
+  confirmStageDoneWorkflow,
+  approveStageQCWorkflow,
+  requestStageRevisionWorkflow,
+  confirmClientDeliveryWorkflow,
+  WorkflowActor,
+  WorkflowMutationResult
+} from '../utils/operationsWorkflow';
 import { db, testConnection, handleFirestoreError, OperationType } from '../services/firebase';
 import { doc, setDoc, getDoc, collection, onSnapshot, deleteDoc } from 'firebase/firestore';
 import {
@@ -180,6 +193,49 @@ interface ERPContextType {
   // Projects & Tasks
   projects: Project[];
   addProject: (project: Omit<Project, 'id' | 'createdAt'>) => void;
+  createOperationsProject: (params: {
+    projectId: string;
+    name: string;
+    clientId: string;
+    serviceLine: ServiceLine;
+    budget: number;
+    startDate: string;
+    endDate: string;
+    priority: Project['priority'];
+    deliverables: string;
+    stageAssignees?: Partial<Record<OperationRoleCode, { id: string; name: string }>>;
+  }) => Project;
+  startProjectStage: (projectId: string, stageId: string, actorOverride?: WorkflowActor) => WorkflowMutationResult;
+  confirmProjectStageDone: (
+    projectId: string,
+    stageId: string,
+    completionNote: string,
+    externalDriveRef?: string,
+    actorOverride?: WorkflowActor
+  ) => WorkflowMutationResult;
+  approveProjectStageQC: (
+    projectId: string,
+    stageId: string,
+    qcNote: string,
+    actorOverride?: WorkflowActor
+  ) => WorkflowMutationResult;
+  requestProjectStageRevision: (
+    projectId: string,
+    stageId: string,
+    revisionNote: string,
+    actorOverride?: WorkflowActor
+  ) => WorkflowMutationResult;
+  confirmProjectClientDelivery: (
+    projectId: string,
+    deliveryNote: string,
+    deliveryDriveRef?: string,
+    actorOverride?: WorkflowActor
+  ) => WorkflowMutationResult;
+  updateProjectStageMeta: (
+    projectId: string,
+    stageId: string,
+    updates: { assigneeId?: string; assigneeName?: string; dueDate?: string }
+  ) => void;
   updateProject: (id: string, updates: Partial<Project>) => void;
   deleteProject: (id: string) => void;
   getProjectById: (id: string) => Project | undefined;
@@ -305,7 +361,8 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [projects, setProjects] = useState<Project[]>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_projects`);
-    return saved ? JSON.parse(saved) : initialProjects;
+    const parsed: Project[] = saved ? JSON.parse(saved) : initialProjects;
+    return parsed.map((p) => ensureProjectWorkflow(p));
   });
 
   const [tasks, setTasks] = useState<Task[]>(() => {
@@ -797,7 +854,8 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const syncDocToFirestore = async (collectionName: string, docId: string, data: any) => {
     if (!isFirebaseConnected) return;
     try {
-      await setDoc(doc(db, collectionName, docId), data, { merge: true });
+      const sanitized = JSON.parse(JSON.stringify(data));
+      await setDoc(doc(db, collectionName, docId), sanitized, { merge: true });
     } catch (error) {
       console.warn(`Firestore sync note (${collectionName}/${docId}):`, error);
     }
@@ -1250,15 +1308,363 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setLeads((prev) => prev.filter((l) => l.id !== id));
   };
 
-  // PROJECTS
+  // PROJECTS & OPERATIONS WORKFLOW ENGINE
+  const getActiveWorkflowActor = (actorOverride?: WorkflowActor): WorkflowActor => {
+    if (actorOverride) return actorOverride;
+    try {
+      const savedAuthProfile = localStorage.getItem('OTP_ERP_USER_PROFILE');
+      if (savedAuthProfile) {
+        const parsed = JSON.parse(savedAuthProfile);
+        if (parsed && parsed.fullName && parsed.role) {
+          return {
+            name: parsed.fullName,
+            role: parsed.role as UserRole,
+            employeeId: parsed.id
+          };
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return {
+      name: currentUser.fullName,
+      role: currentUser.role,
+      employeeId: currentUser.id
+    };
+  };
+
   const addProject = (data: Omit<Project, 'id' | 'createdAt'>) => {
-    const newProject: Project = {
+    const newProject = ensureProjectWorkflow({
       ...data,
       id: `proj-${Date.now()}`,
       createdAt: new Date().toISOString().split('T')[0]
-    };
+    });
     setProjects((prev) => [newProject, ...prev]);
     syncDocToFirestore('projects', newProject.id, newProject);
+  };
+
+  const createOperationsProject: ERPContextType['createOperationsProject'] = (params) => {
+    const id = `proj-${Date.now()}`;
+    const stages = createWorkflowStagesForServiceLine(
+      params.serviceLine,
+      id,
+      params.startDate,
+      params.stageAssignees
+    );
+    const actor = getActiveWorkflowActor();
+    const nowTs = `${new Date().toISOString().split('T')[0]} ${new Date().toTimeString().slice(0, 5)}`;
+
+    const newProject: Project = {
+      id,
+      projectId: params.projectId,
+      name: params.name,
+      clientId: params.clientId,
+      projectManagerId: currentUser.id || 'emp-3',
+      budget: params.budget,
+      spent: 0,
+      startDate: params.startDate,
+      endDate: params.endDate,
+      priority: params.priority,
+      status: 'Active',
+      progressPercentage: 0,
+      deliverables: params.deliverables,
+      serviceLine: params.serviceLine,
+      workflowStages: stages,
+      operationsEvents: [
+        {
+          id: `evt-${Date.now()}`,
+          eventCode: 'EVT_PROJECT_INITIALIZED',
+          projectId: id,
+          stageName: stages[0]?.name,
+          actorName: actor.name,
+          actorRoleCode: 'ROL-01',
+          summary: `Initialized ${params.serviceLine} pipeline with ${stages.length} sequentially locked stages.`,
+          note: `Stage 1 (${stages[0]?.name}) unlocked for ${stages[0]?.roleTitle} (${stages[0]?.roleCode}).`,
+          timestamp: nowTs
+        }
+      ],
+      createdAt: new Date().toISOString().split('T')[0]
+    };
+
+    setProjects((prev) => [newProject, ...prev]);
+    syncDocToFirestore('projects', newProject.id, newProject);
+    recordAuditLog({
+      domain: 'projects',
+      action: 'CREATE',
+      entityType: 'OperationsProject',
+      entityId: newProject.projectId,
+      summary: `Created ${params.serviceLine} project "${newProject.name}" with sequential stage locking`,
+      previousValue: 'New Operations Brief',
+      newValue: `${stages.length} stages configured (${params.budget.toLocaleString()} ETB)`,
+      severity: 'normal'
+    });
+
+    return newProject;
+  };
+
+  const startProjectStage = (
+    projectId: string,
+    stageId: string,
+    actorOverride?: WorkflowActor
+  ): WorkflowMutationResult => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return { ok: false, error: 'Project not found.' };
+    const result = startStageWorkflow(ensureProjectWorkflow(target), stageId, getActiveWorkflowActor(actorOverride));
+    if (result.ok && result.project) {
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
+      syncDocToFirestore('projects', projectId, result.project);
+    }
+    return result;
+  };
+
+  const confirmProjectStageDone = (
+    projectId: string,
+    stageId: string,
+    completionNote: string,
+    externalDriveRef?: string,
+    actorOverride?: WorkflowActor
+  ): WorkflowMutationResult => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return { ok: false, error: 'Project not found.' };
+    const actor = getActiveWorkflowActor(actorOverride);
+    const result = confirmStageDoneWorkflow(
+      ensureProjectWorkflow(target),
+      stageId,
+      completionNote,
+      externalDriveRef,
+      actor
+    );
+    if (result.ok && result.project) {
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
+      syncDocToFirestore('projects', projectId, result.project);
+
+      if (result.emittedEvent) {
+        const notif: NotificationItem = {
+          id: `notif-${Date.now()}`,
+          title: `ERP Event: ${result.emittedEvent.eventCode}`,
+          message: result.emittedEvent.summary,
+          type: 'Approval',
+          isRead: false,
+          timestamp: 'Just now',
+          linkModule: 'projects'
+        };
+        setNotifications((prev) => [notif, ...prev]);
+
+        recordAuditLog({
+          domain: 'projects',
+          action: 'STATUS_CHANGE',
+          entityType: 'WorkflowStage',
+          entityId: result.emittedEvent.eventCode,
+          summary: `${result.project.projectId}: ${result.emittedEvent.summary}`,
+          previousValue: 'In Progress',
+          newValue: result.unlockedNextStage
+            ? `Auto-Approved -> Unlocked ${result.unlockedNextStage.name}`
+            : 'Confirmed - Pending QC',
+          severity: 'normal'
+        });
+      }
+    }
+    return result;
+  };
+
+  const approveProjectStageQC = (
+    projectId: string,
+    stageId: string,
+    qcNote: string,
+    actorOverride?: WorkflowActor
+  ): WorkflowMutationResult => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return { ok: false, error: 'Project not found.' };
+    const result = approveStageQCWorkflow(
+      ensureProjectWorkflow(target),
+      stageId,
+      qcNote,
+      getActiveWorkflowActor(actorOverride)
+    );
+    if (result.ok && result.project) {
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
+      syncDocToFirestore('projects', projectId, result.project);
+
+      // Reward deliverable approval point
+      const activeId = getActiveAuthUserId();
+      setUserTimeRewards((prev) =>
+        prev.map((r) =>
+          r.userId === activeId
+            ? { ...r, deliverablesApprovedCount: r.deliverablesApprovedCount + 1 }
+            : r
+        )
+      );
+
+      if (result.emittedEvent) {
+        const notif: NotificationItem = {
+          id: `notif-${Date.now()}`,
+          title: 'Supervisor QC Gate Approved',
+          message: result.emittedEvent.summary,
+          type: 'Approval',
+          isRead: false,
+          timestamp: 'Just now',
+          linkModule: 'projects'
+        };
+        setNotifications((prev) => [notif, ...prev]);
+
+        recordAuditLog({
+          domain: 'projects',
+          action: 'APPROVAL',
+          entityType: 'QCGate',
+          entityId: result.project.projectId,
+          summary: result.emittedEvent.summary,
+          previousValue: 'Confirmed - Pending QC',
+          newValue: `Approved (${qcNote.slice(0, 60)})`,
+          severity: 'normal'
+        });
+      }
+    }
+    return result;
+  };
+
+  const requestProjectStageRevision = (
+    projectId: string,
+    stageId: string,
+    revisionNote: string,
+    actorOverride?: WorkflowActor
+  ): WorkflowMutationResult => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return { ok: false, error: 'Project not found.' };
+    const result = requestStageRevisionWorkflow(
+      ensureProjectWorkflow(target),
+      stageId,
+      revisionNote,
+      getActiveWorkflowActor(actorOverride)
+    );
+    if (result.ok && result.project) {
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
+      syncDocToFirestore('projects', projectId, result.project);
+
+      if (result.emittedEvent) {
+        const notif: NotificationItem = {
+          id: `notif-${Date.now()}`,
+          title: 'Revision Requested by Production Supervisor',
+          message: `${result.project.name}: ${revisionNote}`,
+          type: 'Deadline',
+          isRead: false,
+          timestamp: 'Just now',
+          linkModule: 'projects'
+        };
+        setNotifications((prev) => [notif, ...prev]);
+
+        recordAuditLog({
+          domain: 'projects',
+          action: 'STATUS_CHANGE',
+          entityType: 'QCGate',
+          entityId: result.project.projectId,
+          summary: result.emittedEvent.summary,
+          previousValue: 'Confirmed - Pending QC',
+          newValue: `Revision Needed (${revisionNote.slice(0, 60)})`,
+          severity: 'elevated'
+        });
+      }
+    }
+    return result;
+  };
+
+  const confirmProjectClientDelivery = (
+    projectId: string,
+    deliveryNote: string,
+    deliveryDriveRef?: string,
+    actorOverride?: WorkflowActor
+  ): WorkflowMutationResult => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return { ok: false, error: 'Project not found.' };
+    const result = confirmClientDeliveryWorkflow(
+      ensureProjectWorkflow(target),
+      deliveryNote,
+      deliveryDriveRef,
+      getActiveWorkflowActor(actorOverride)
+    );
+    if (result.ok && result.project) {
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`;
+      const subtotal = result.project.budget;
+      const tax = Math.round(subtotal * 0.15);
+      const total = subtotal + tax;
+
+      const autoInvoice: Invoice = {
+        id: `inv-${Date.now()}`,
+        invoiceNumber,
+        clientId: result.project.clientId,
+        projectId: result.project.id,
+        issueDate: new Date().toISOString().split('T')[0],
+        dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        subtotal,
+        tax,
+        total,
+        paidAmount: 0,
+        balance: total,
+        status: 'Sent',
+        items: [
+          {
+            description: `Final Delivery — ${result.project.name} (${result.project.serviceLine || 'Agency Production'})`,
+            quantity: 1,
+            unitPrice: subtotal,
+            amount: subtotal
+          }
+        ],
+        createdAt: new Date().toISOString().split('T')[0]
+      };
+
+      const projectWithInvoice: Project = {
+        ...result.project,
+        billingInvoiceId: invoiceNumber
+      };
+
+      setInvoices((prev) => [autoInvoice, ...prev]);
+      syncDocToFirestore('invoices', autoInvoice.id, autoInvoice);
+
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? projectWithInvoice : p)));
+      syncDocToFirestore('projects', projectId, projectWithInvoice);
+
+      const notif: NotificationItem = {
+        id: `notif-${Date.now()}`,
+        title: `Client Delivered & Invoice ${invoiceNumber} Triggered`,
+        message: `${projectWithInvoice.name} archived and billed (${total.toLocaleString()} ETB incl. 15% VAT).`,
+        type: 'Invoice',
+        isRead: false,
+        timestamp: 'Just now',
+        linkModule: 'finance'
+      };
+      setNotifications((prev) => [notif, ...prev]);
+
+      recordAuditLog({
+        domain: 'projects',
+        action: 'APPROVAL',
+        entityType: 'ClientDelivery',
+        entityId: projectWithInvoice.projectId,
+        summary: `Confirmed Final Client Delivery for "${projectWithInvoice.name}" -> Triggered Invoice ${invoiceNumber} (${total.toLocaleString()} ETB) & Archived`,
+        previousValue: 'Approved (Ready for Handover)',
+        newValue: `Delivered & Billed (${invoiceNumber})`,
+        severity: 'elevated'
+      });
+
+      return { ...result, project: projectWithInvoice };
+    }
+    return result;
+  };
+
+  const updateProjectStageMeta = (
+    projectId: string,
+    stageId: string,
+    updates: { assigneeId?: string; assigneeName?: string; dueDate?: string }
+  ) => {
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const nextStages = (p.workflowStages || []).map((s) =>
+          s.id === stageId ? { ...s, ...updates } : s
+        );
+        const updated = { ...p, workflowStages: nextStages };
+        syncDocToFirestore('projects', projectId, updated);
+        return updated;
+      })
+    );
   };
 
   const updateProject = (id: string, updates: Partial<Project>) => {
@@ -2131,6 +2537,13 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deleteLead,
         projects,
         addProject,
+        createOperationsProject,
+        startProjectStage,
+        confirmProjectStageDone,
+        approveProjectStageQC,
+        requestProjectStageRevision,
+        confirmProjectClientDelivery,
+        updateProjectStageMeta,
         updateProject,
         deleteProject,
         getProjectById,

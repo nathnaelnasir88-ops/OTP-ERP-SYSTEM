@@ -1,11 +1,19 @@
 export type UserRole =
   | 'Super Administrator'
   | 'Managing Director'
+  | 'Production Supervisor'
   | 'Finance Manager'
   | 'Marketing Manager'
   | 'Project Manager'
   | 'Social Media Manager'
   | 'Designer / Content Creator'
+  | 'Content Developer (Video)'
+  | 'Cinematographer'
+  | 'Video Editor'
+  | 'Graphic Designer'
+  | 'Web Developer'
+  | 'Brand Strategist'
+  | 'Ads Specialist'
   | 'Media Buyer'
   | 'HR Manager'
   | 'Employee';
@@ -173,6 +181,85 @@ export interface Lead {
   createdAt: string;
 }
 
+export type ServiceLine =
+  | 'Video Production'
+  | 'Graphics'
+  | 'Website Development'
+  | 'Branding'
+  | 'Ads Management';
+
+export type OperationRoleCode =
+  | 'ROL-01'
+  | 'ROL-02'
+  | 'ROL-03'
+  | 'ROL-04'
+  | 'ROL-05'
+  | 'ROL-06'
+  | 'ROL-07'
+  | 'ROL-08';
+
+export type StageStatus =
+  | 'Not Started'
+  | 'In Progress'
+  | 'Confirmed - Pending QC'
+  | 'Revision Needed'
+  | 'Approved'
+  | 'Delivered';
+
+export interface StageHandoffNote {
+  id: string;
+  action: 'STARTED' | 'CONFIRMED_DONE' | 'QC_APPROVED' | 'REVISION_REQUESTED' | 'CLIENT_DELIVERED';
+  actorName: string;
+  actorRole: UserRole;
+  actorRoleCode: OperationRoleCode;
+  note: string;
+  externalDriveRef?: string;
+  eventCode?: string;
+  timestamp: string;
+}
+
+export interface WorkflowStage {
+  id: string;
+  stageNumber: number;
+  name: string;
+  roleCode: OperationRoleCode;
+  roleTitle: UserRole;
+  routineSummary: string;
+  routineChecklist: string[];
+  notePromptLabel: string;
+  notePlaceholder: string;
+  eventCode: string;
+  qcGate: boolean;
+  status: StageStatus;
+  assigneeId?: string;
+  assigneeName?: string;
+  dueDate: string;
+  completionNote?: string;
+  externalDriveRef?: string;
+  qcNote?: string;
+  revisionNote?: string;
+  revisionCount: number;
+  confirmedAt?: string;
+  confirmedBy?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  history: StageHandoffNote[];
+}
+
+export interface OperationsEventLog {
+  id: string;
+  eventCode: string;
+  projectId: string;
+  stageId?: string;
+  stageName?: string;
+  actorName: string;
+  actorRoleCode: OperationRoleCode;
+  summary: string;
+  note: string;
+  externalDriveRef?: string;
+  timestamp: string;
+}
+
 export interface Project {
   id: string;
   projectId: string;
@@ -187,6 +274,15 @@ export interface Project {
   status: ProjectStatus;
   progressPercentage: number;
   deliverables: string;
+  serviceLine?: ServiceLine;
+  workflowStages?: WorkflowStage[];
+  operationsEvents?: OperationsEventLog[];
+  deliveryNote?: string;
+  deliveryDriveRef?: string;
+  deliveredAt?: string;
+  deliveredBy?: string;
+  billingInvoiceId?: string;
+  isArchived?: boolean;
   createdAt: string;
 }
 
