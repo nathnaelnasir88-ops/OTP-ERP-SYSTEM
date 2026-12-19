@@ -78,6 +78,20 @@
         "progressPercentage": { "type": "number" },
         "deliverables": { "type": "string" },
         "serviceLine": { "type": "string", "enum": ["Video Production", "Graphics", "Website Development", "Branding", "Ads Management"] },
+        "workflowStages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "workflowCode": { "type": "string" },
+              "roleCode": { "type": "string" },
+              "status": { "type": "string" },
+              "qc_status": { "type": "string", "enum": ["Pending", "Approved", "Revision Needed", "Not Required"] },
+              "is_100_percent_confirmed": { "type": "boolean" },
+              "published_url_note": { "type": "string" }
+            }
+          }
+        },
         "deliveryNote": { "type": "string" },
         "deliveredAt": { "type": "string" },
         "billingInvoiceId": { "type": "string" },

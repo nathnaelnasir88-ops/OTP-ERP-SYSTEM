@@ -81,7 +81,9 @@ import {
   confirmStageDoneWorkflow,
   approveStageQCWorkflow,
   requestStageRevisionWorkflow,
+  confirmStagePublishedWorkflow,
   confirmClientDeliveryWorkflow,
+  SocialPublishPayload,
   WorkflowActor,
   WorkflowMutationResult
 } from '../utils/operationsWorkflow';
@@ -217,12 +219,19 @@ interface ERPContextType {
     projectId: string,
     stageId: string,
     qcNote: string,
-    actorOverride?: WorkflowActor
+    actorOverride?: WorkflowActor,
+    options?: { confirm100Percent?: boolean }
   ) => WorkflowMutationResult;
   requestProjectStageRevision: (
     projectId: string,
     stageId: string,
     revisionNote: string,
+    actorOverride?: WorkflowActor
+  ) => WorkflowMutationResult;
+  confirmProjectStagePublished: (
+    projectId: string,
+    stageId: string,
+    payload: SocialPublishPayload,
     actorOverride?: WorkflowActor
   ) => WorkflowMutationResult;
   confirmProjectClientDelivery: (
@@ -1471,7 +1480,8 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     projectId: string,
     stageId: string,
     qcNote: string,
-    actorOverride?: WorkflowActor
+    actorOverride?: WorkflowActor,
+    options?: { confirm100Percent?: boolean }
   ): WorkflowMutationResult => {
     const target = projects.find((p) => p.id === projectId);
     if (!target) return { ok: false, error: 'Project not found.' };
@@ -1479,7 +1489,8 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ensureProjectWorkflow(target),
       stageId,
       qcNote,
-      getActiveWorkflowActor(actorOverride)
+      getActiveWorkflowActor(actorOverride),
+      options
     );
     if (result.ok && result.project) {
       setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
@@ -1496,9 +1507,10 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       );
 
       if (result.emittedEvent) {
+        const is100 = result.emittedEvent.eventCode === 'EVT_SUPERVISOR_QC_100_CONFIRMED';
         const notif: NotificationItem = {
           id: `notif-${Date.now()}`,
-          title: 'Supervisor QC Gate Approved',
+          title: is100 ? 'Post-Production 100% Confirmed (ROL-16 Unlocked)' : 'Supervisor QC Gate Approved',
           message: result.emittedEvent.summary,
           type: 'Approval',
           isRead: false,
@@ -1514,7 +1526,63 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           entityId: result.project.projectId,
           summary: result.emittedEvent.summary,
           previousValue: 'Confirmed - Pending QC',
-          newValue: `Approved (${qcNote.slice(0, 60)})`,
+          newValue: is100
+            ? `Approved (100% Confirmed) · is_100_percent_confirmed=true`
+            : `Approved (${qcNote.slice(0, 60)})`,
+          severity: is100 ? 'elevated' : 'normal'
+        });
+      }
+    }
+    return result;
+  };
+
+  const confirmProjectStagePublished = (
+    projectId: string,
+    stageId: string,
+    payload: SocialPublishPayload,
+    actorOverride?: WorkflowActor
+  ): WorkflowMutationResult => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return { ok: false, error: 'Project not found.' };
+    const result = confirmStagePublishedWorkflow(
+      ensureProjectWorkflow(target),
+      stageId,
+      payload,
+      getActiveWorkflowActor(actorOverride)
+    );
+    if (result.ok && result.project) {
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
+      syncDocToFirestore('projects', projectId, result.project);
+
+      const activeId = getActiveAuthUserId();
+      setUserTimeRewards((prev) =>
+        prev.map((r) =>
+          r.userId === activeId
+            ? { ...r, deliverablesApprovedCount: r.deliverablesApprovedCount + 1 }
+            : r
+        )
+      );
+
+      if (result.emittedEvent) {
+        const notif: NotificationItem = {
+          id: `notif-${Date.now()}`,
+          title: `ERP Event: ${result.emittedEvent.eventCode}`,
+          message: result.emittedEvent.summary,
+          type: 'Approval',
+          isRead: false,
+          timestamp: 'Just now',
+          linkModule: 'projects'
+        };
+        setNotifications((prev) => [notif, ...prev]);
+
+        recordAuditLog({
+          domain: 'projects',
+          action: 'STATUS_CHANGE',
+          entityType: 'SocialPublishing',
+          entityId: result.emittedEvent.eventCode,
+          summary: `${result.project.projectId}: ${result.emittedEvent.summary}`,
+          previousValue: 'Approved (100% Confirmed)',
+          newValue: `Published (${payload.platform} · ${payload.livePostUrl})`,
           severity: 'normal'
         });
       }
@@ -2542,6 +2610,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         confirmProjectStageDone,
         approveProjectStageQC,
         requestProjectStageRevision,
+        confirmProjectStagePublished,
         confirmProjectClientDelivery,
         updateProjectStageMeta,
         updateProject,

@@ -39,6 +39,8 @@ import {
   ensureProjectWorkflow,
   getOperationRoleForUser,
   isProductionSupervisor,
+  isProjectVisibleToSocialMediaManager,
+  isSocialMediaManager,
   isStageLocked,
   OPERATION_ROLE_DIRECTORY,
   SERVICE_LINE_DEFINITIONS,
@@ -63,7 +65,8 @@ const ROLE_PERSPECTIVE_OPTIONS: { code: OperationRoleCode; role: UserRole; label
   { code: 'ROL-05', role: 'Graphic Designer', label: 'ROL-05 · Graphic Designer' },
   { code: 'ROL-06', role: 'Web Developer', label: 'ROL-06 · Web Developer' },
   { code: 'ROL-07', role: 'Brand Strategist', label: 'ROL-07 · Brand Strategist' },
-  { code: 'ROL-08', role: 'Ads Specialist', label: 'ROL-08 · Ads Specialist' }
+  { code: 'ROL-08', role: 'Ads Specialist', label: 'ROL-08 · Ads Specialist' },
+  { code: 'ROL-16', role: 'Social Media Manager', label: 'ROL-16 · Social Media Manager (100% Gate)' }
 ];
 
 export const ProjectsModule: React.FC = () => {
@@ -75,6 +78,7 @@ export const ProjectsModule: React.FC = () => {
     confirmProjectStageDone,
     approveProjectStageQC,
     requestProjectStageRevision,
+    confirmProjectStagePublished,
     confirmProjectClientDelivery,
     updateProjectStageMeta,
     tasks,
@@ -96,6 +100,7 @@ export const ProjectsModule: React.FC = () => {
   const effectiveOpCode = getOperationRoleForUser(effectiveRole);
   const effectiveRoleDef = effectiveOpCode ? OPERATION_ROLE_DIRECTORY[effectiveOpCode] : null;
   const isSupervisorView = isProductionSupervisor(effectiveRole);
+  const isSocialManagerView = isSocialMediaManager(effectiveRole);
 
   const normalizedProjects = useMemo(
     () => projects.map((p) => ensureProjectWorkflow(p)),
@@ -130,16 +135,33 @@ export const ProjectsModule: React.FC = () => {
     actualHours: 0
   });
 
-  // Strict RBAC project visibility: Supervisors see all projects; specialists see projects containing their assigned role stage
+  // Strict RBAC project visibility:
+  // - Supervisors (ROL-01) see all projects across all 5 service lines
+  // - Social Media Manager (ROL-16) ONLY sees items whose prior Post-Production stage (WF-VID-03 / WF-GRX-02)
+  //   passed the Strict 100% Confirmation Gate (status = "Approved (100% Confirmed)", qc_status = "Approved", is_100_percent_confirmed = true)
+  // - Other specialists see projects containing their assigned role stage
   const rbacVisibleProjects = useMemo(() => {
     if (isSupervisorView) return normalizedProjects;
+    if (isSocialManagerView) {
+      return normalizedProjects.filter((proj) => isProjectVisibleToSocialMediaManager(proj));
+    }
     if (!effectiveOpCode) return normalizedProjects;
     return normalizedProjects.filter((proj) =>
       (proj.workflowStages || []).some(
         (stg) => stg.roleCode === effectiveOpCode || stg.assigneeId === userProfile?.id
       )
     );
-  }, [normalizedProjects, isSupervisorView, effectiveOpCode, userProfile?.id]);
+  }, [normalizedProjects, isSupervisorView, isSocialManagerView, effectiveOpCode, userProfile?.id]);
+
+  // Count of Video Production & Graphics projects strictly hidden from ROL-16 (drafts, in-progress, pending QC, revisions)
+  const hiddenFromSocialCount = useMemo(() => {
+    return normalizedProjects.filter(
+      (p) =>
+        !p.isArchived &&
+        (p.serviceLine === 'Video Production' || p.serviceLine === 'Graphics') &&
+        !isProjectVisibleToSocialMediaManager(p)
+    ).length;
+  }, [normalizedProjects]);
 
   const filteredProjects = useMemo(() => {
     return rbacVisibleProjects.filter((proj) => {
@@ -279,7 +301,13 @@ export const ProjectsModule: React.FC = () => {
       .filter((p) => !p.isArchived)
       .flatMap((p) =>
         (p.workflowStages || [])
-          .filter((s) => s.status !== 'Approved' && s.status !== 'Delivered')
+          .filter(
+            (s) =>
+              s.status !== 'Approved' &&
+              s.status !== 'Approved (100% Confirmed)' &&
+              s.status !== 'Published' &&
+              s.status !== 'Delivered'
+          )
           .map((s) => ({
             project: p,
             stage: s
@@ -308,6 +336,8 @@ export const ProjectsModule: React.FC = () => {
                 <span>
                   {isSupervisorView
                     ? 'Overarching Operations Lead · All 5 Service Lines'
+                    : isSocialManagerView
+                    ? 'Strict 100% Confirmed Content Gate · Video & Graphics Only'
                     : 'Strict RBAC · Stage-Scoped Execution'}
                 </span>
               </span>
@@ -424,6 +454,37 @@ export const ProjectsModule: React.FC = () => {
         </div>
       </div>
 
+      {/* ROL-16 STRICT 100% CONFIRMED CONTENT GATE BANNER */}
+      {isSocialManagerView && activeTab === 'pipeline' && (
+        <div
+          data-testid="rol16-gate-banner"
+          className="bg-rose-50/90 border border-rose-200 rounded-[24px] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-rose-950">
+                ROL-16 Strict 100% Confirmed Content Gate Active ({filteredProjects.length} Ready in Queue)
+              </div>
+              <p className="text-[11px] text-rose-900 mt-0.5 leading-relaxed">
+                Displays ONLY Video Production (<code className="font-mono font-bold">WF-VID-04</code>) &amp;
+                Graphics (<code className="font-mono font-bold">WF-GRX-03</code>) items where Post-Production
+                has <code className="font-mono font-semibold">status = &quot;Approved (100% Confirmed)&quot;</code>,{' '}
+                <code className="font-mono font-semibold">qc_status = &quot;Approved&quot;</code>, and{' '}
+                <code className="font-mono font-semibold">is_100_percent_confirmed = true</code>.
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-rose-200 text-rose-800 text-[11px] font-bold shrink-0 self-start md:self-center">
+            <Lock className="w-3.5 h-3.5 text-rose-600" />
+            <span>{hiddenFromSocialCount} Unconfirmed Draft / QC / Revision Hidden</span>
+          </span>
+        </div>
+      )}
+
       {/* SUPERVISOR PENDING QC QUEUE BANNER (ROL-01 ONLY) */}
       {isSupervisorView && activeTab === 'pipeline' && pendingQCItems.length > 0 && (
         <div className="bg-amber-50/90 border border-amber-200 rounded-[24px] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -480,9 +541,14 @@ export const ProjectsModule: React.FC = () => {
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                All 5 Services ({rbacVisibleProjects.length})
+                {isSocialManagerView
+                  ? `All 100% Confirmed (${rbacVisibleProjects.length})`
+                  : `All 5 Services (${rbacVisibleProjects.length})`}
               </button>
-              {SERVICE_LINE_LIST.map((svc) => {
+              {(isSocialManagerView
+                ? (['Video Production', 'Graphics'] as ServiceLine[])
+                : SERVICE_LINE_LIST
+              ).map((svc) => {
                 const Icon = SERVICE_ICONS[svc];
                 const count = rbacVisibleProjects.filter((p) => p.serviceLine === svc).length;
                 const active = serviceFilter === svc;
@@ -569,18 +635,18 @@ export const ProjectsModule: React.FC = () => {
                         key={proj.id}
                         type="button"
                         onClick={() => setSelectedProjectId(proj.id)}
-                        className={`min-w-[270px] sm:min-w-[290px] lg:min-w-0 w-auto lg:w-full shrink-0 lg:shrink snap-start text-left p-4 rounded-[24px] border transition-all cursor-pointer ${
+                        className={`min-w-[270px] sm:min-w-[290px] lg:min-w-0 w-auto lg:w-full shrink-0 lg:shrink snap-start text-left p-4 rounded-[24px] transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] shadow-md'
-                            : 'bg-white text-[#1d1d1f] border-slate-200/90 hover:border-slate-300 shadow-xs'
+                            ? 'bg-white text-[#1d1d1f] border-2 border-[#1d1d1f] ring-2 ring-[#1d1d1f]/10 shadow-md'
+                            : 'bg-white text-[#1d1d1f] border border-slate-200/90 hover:border-slate-300 shadow-xs'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 text-[10px]">
-                          <span className="font-mono font-semibold opacity-75">{proj.projectId}</span>
+                          <span className="font-mono font-semibold text-slate-500">{proj.projectId}</span>
                           <span
                             className={`px-2 py-0.5 rounded-full font-bold ${
                               isSelected
-                                ? 'bg-white/15 text-white'
+                                ? 'bg-[#1d1d1f] text-white'
                                 : 'bg-[#f5f6f8] text-slate-700'
                             }`}
                           >
@@ -588,33 +654,31 @@ export const ProjectsModule: React.FC = () => {
                           </span>
                         </div>
 
-                        <div className="font-bold text-sm mt-1.5 leading-snug line-clamp-2">
+                        <div className="font-bold text-sm mt-1.5 leading-snug line-clamp-2 text-[#1d1d1f]">
                           {proj.name}
                         </div>
-                        <div
-                          className={`text-[11px] mt-0.5 truncate ${
-                            isSelected ? 'text-slate-300' : 'text-slate-500'
-                          }`}
-                        >
+                        <div className="text-[11px] mt-0.5 truncate text-slate-500">
                           {client?.companyName || 'Agency Client'} · Due {proj.endDate}
                         </div>
 
-                        {/* Compact 3-segment stage progress bar */}
+                        {/* Compact multi-segment stage progress bar */}
                         <div className="mt-3 flex items-center gap-1.5">
                           {stages.map((s) => (
                             <div
                               key={s.id}
                               className={`h-1.5 flex-1 rounded-full ${
-                                s.status === 'Delivered' || s.status === 'Approved'
+                                s.status === 'Delivered' ||
+                                s.status === 'Approved' ||
+                                s.status === 'Approved (100% Confirmed)'
                                   ? 'bg-[#1ec94c]'
+                                  : s.status === 'Published'
+                                  ? 'bg-rose-500'
                                   : s.status === 'Confirmed - Pending QC'
                                   ? 'bg-amber-400'
                                   : s.status === 'Revision Needed'
                                   ? 'bg-rose-500'
                                   : s.status === 'In Progress'
                                   ? 'bg-[#1d7dfa]'
-                                  : isSelected
-                                  ? 'bg-white/20'
                                   : 'bg-slate-200'
                               }`}
                             />
@@ -623,32 +687,32 @@ export const ProjectsModule: React.FC = () => {
 
                         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-semibold">
                           {proj.isArchived ? (
-                            <span className="inline-flex items-center gap-1 text-[#1ec94c]">
+                            <span className="inline-flex items-center gap-1 text-emerald-700">
                               <Archive className="w-3 h-3" /> Delivered &amp; Archived
                             </span>
                           ) : readyDelivery ? (
-                            <span className="inline-flex items-center gap-1 text-[#1ec94c]">
+                            <span className="inline-flex items-center gap-1 text-emerald-700">
                               <Sparkles className="w-3 h-3" /> Ready for Client Delivery
                             </span>
                           ) : pendingQC ? (
-                            <span className="inline-flex items-center gap-1 text-amber-400">
+                            <span className="inline-flex items-center gap-1 text-amber-700">
                               <ShieldCheck className="w-3 h-3" /> Pending Supervisor QC
                             </span>
                           ) : needsRev ? (
-                            <span className="inline-flex items-center gap-1 text-rose-400">
+                            <span className="inline-flex items-center gap-1 text-rose-600">
                               <AlertTriangle className="w-3 h-3" /> Revision Needed
                             </span>
                           ) : myStage ? (
-                            <span className={isSelected ? 'text-blue-300' : 'text-[#1d7dfa]'}>
+                            <span className="text-[#1d7dfa]">
                               Your Stage: {myStage.name} ({myStage.status})
                             </span>
                           ) : (
-                            <span className={isSelected ? 'text-slate-300' : 'text-slate-500'}>
+                            <span className="text-slate-500">
                               {proj.progressPercentage}% complete
                             </span>
                           )}
 
-                          <span className="font-mono opacity-80">{proj.progressPercentage}%</span>
+                          <span className="font-mono text-slate-600">{proj.progressPercentage}%</span>
                         </div>
                       </button>
                     );
@@ -706,14 +770,24 @@ export const ProjectsModule: React.FC = () => {
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-3">
                         Sequential Stage Lock Flow (Stage N+1 unlocks only after Stage N confirmation &amp; QC Gate)
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <div
+                        className={`grid grid-cols-1 sm:grid-cols-2 ${
+                          selectedStages.length >= 4 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'
+                        } gap-2.5`}
+                      >
                         {selectedStages.map((stg, idx) => {
                           const locked = isStageLocked(selectedStages, idx);
+                          const isApprovedOr100 =
+                            stg.status === 'Delivered' ||
+                            stg.status === 'Approved' ||
+                            stg.status === 'Approved (100% Confirmed)';
                           return (
                             <div
                               key={stg.id}
                               className={`p-3 rounded-2xl border text-xs flex flex-col justify-between gap-1.5 ${
-                                stg.status === 'Delivered' || stg.status === 'Approved'
+                                stg.status === 'Published'
+                                  ? 'bg-rose-50 border-rose-300 text-rose-950'
+                                  : isApprovedOr100
                                   ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
                                   : stg.status === 'Confirmed - Pending QC'
                                   ? 'bg-amber-50 border-amber-300 text-amber-950'
@@ -724,18 +798,20 @@ export const ProjectsModule: React.FC = () => {
                                   : 'bg-white border-slate-200 text-[#1d1d1f]'
                               }`}
                             >
-                              <div className="flex items-center justify-between">
+                              <div className="flex items-center justify-between gap-1">
                                 <span className="font-mono text-[10px] font-bold">
-                                  S{stg.stageNumber} · {stg.roleCode}
+                                  {stg.workflowCode || `S${stg.stageNumber}`} · {stg.roleCode}
                                 </span>
                                 {locked ? (
-                                  <Lock className="w-3.5 h-3.5 text-slate-400" />
-                                ) : stg.status === 'Approved' || stg.status === 'Delivered' ? (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#1ec94c]" />
+                                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                ) : stg.status === 'Published' ? (
+                                  <Globe className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                ) : isApprovedOr100 ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#1ec94c] shrink-0" />
                                 ) : stg.status === 'Confirmed - Pending QC' ? (
-                                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 ) : (
-                                  <Clock className="w-3.5 h-3.5 text-[#1d7dfa]" />
+                                  <Clock className="w-3.5 h-3.5 text-[#1d7dfa] shrink-0" />
                                 )}
                               </div>
                               <div className="font-bold leading-tight">{stg.name}</div>
@@ -746,7 +822,7 @@ export const ProjectsModule: React.FC = () => {
                           );
                         })}
 
-                        {/* Step 4: Final Client Delivery Node */}
+                        {/* Final Client Delivery Node */}
                         <div
                           className={`p-3 rounded-2xl border text-xs flex flex-col justify-between gap-1.5 ${
                             selectedProject.isArchived
@@ -772,7 +848,7 @@ export const ProjectsModule: React.FC = () => {
                               ? `Delivered (${selectedProject.billingInvoiceId || 'Billed'})`
                               : canConfirmClientDelivery(selectedProject)
                               ? 'Unlocked for ROL-01'
-                              : 'Locked until all QC pass'}
+                              : 'Locked until all QC / Publish pass'}
                           </div>
                         </div>
                       </div>
@@ -796,11 +872,14 @@ export const ProjectsModule: React.FC = () => {
                         onConfirmDone={(stageId, note, drive) =>
                           confirmProjectStageDone(selectedProject.id, stageId, note, drive, actorOverride)
                         }
-                        onApproveQC={(stageId, note) =>
-                          approveProjectStageQC(selectedProject.id, stageId, note, actorOverride)
+                        onApproveQC={(stageId, note, options) =>
+                          approveProjectStageQC(selectedProject.id, stageId, note, actorOverride, options)
                         }
                         onRequestRevision={(stageId, note) =>
                           requestProjectStageRevision(selectedProject.id, stageId, note, actorOverride)
+                        }
+                        onConfirmPublished={(stageId, payload) =>
+                          confirmProjectStagePublished(selectedProject.id, stageId, payload, actorOverride)
                         }
                         onUpdateStageMeta={(stageId, updates) =>
                           updateProjectStageMeta(selectedProject.id, stageId, updates)

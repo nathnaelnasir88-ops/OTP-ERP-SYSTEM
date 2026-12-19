@@ -217,6 +217,20 @@ export const initialManagedAccounts: ManagedUserAccount[] = [
     avatarUrl: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80',
     status: 'Active',
     createdAt: '2024-04-12T00:00:00.000Z'
+  },
+  {
+    id: 'usr-12',
+    fullName: 'Liya Mekonnen',
+    username: 'liya.smm',
+    email: 'liya.m@opentechplc.com',
+    password: 'social2024',
+    role: 'Social Media Manager',
+    department: 'Marketing',
+    position: 'Social Media Manager (ROL-16)',
+    phone: '+251 921 556677',
+    avatarUrl: 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=150&auto=format&fit=crop&q=80',
+    status: 'Active',
+    createdAt: '2024-04-15T00:00:00.000Z'
   }
 ];
 
@@ -464,7 +478,8 @@ const seedAssignees = {
   'ROL-05': { id: 'emp-4', name: 'Selamawit Kebede' },
   'ROL-06': { id: 'emp-3', name: 'Abel Getachew' },
   'ROL-07': { id: 'emp-3', name: 'Dawit Tadesse' },
-  'ROL-08': { id: 'emp-6', name: 'Biruk Hailu' }
+  'ROL-08': { id: 'emp-6', name: 'Biruk Hailu' },
+  'ROL-16': { id: 'usr-12', name: 'Liya Mekonnen' }
 };
 
 function buildSeededVideoStages() {
@@ -533,6 +548,8 @@ function buildSeededGraphicsStagesPendingQC() {
   stages[0] = {
     ...stages[0],
     status: 'Approved',
+    qc_status: 'Not Required',
+    is_100_percent_confirmed: false,
     completionNote: 'Completed Ride Commute Easy campaign messaging hierarchy & social carousel copy deck.',
     externalDriveRef: 'https://drive.google.com/drive/folders/ride-gfx-brief',
     confirmedAt: '2024-10-12 11:00',
@@ -544,7 +561,9 @@ function buildSeededGraphicsStagesPendingQC() {
   stages[1] = {
     ...stages[1],
     status: 'Confirmed - Pending QC',
-    completionNote: 'Designed 12 hero promo carousels & Driver Hero visual frames in Figma. Ready for Supervisor QC review.',
+    qc_status: 'Pending',
+    is_100_percent_confirmed: false,
+    completionNote: 'Designed & exported 12 hero promo carousels & Driver Hero visual frames in Figma/PNG. Ready for Supervisor 100% QC review.',
     externalDriveRef: 'https://www.figma.com/file/ride-commute-social-pack',
     confirmedAt: '2024-10-20 17:15',
     confirmedBy: 'Selamawit Kebede',
@@ -555,10 +574,67 @@ function buildSeededGraphicsStagesPendingQC() {
         actorName: 'Selamawit Kebede',
         actorRole: 'Graphic Designer',
         actorRoleCode: 'ROL-05',
-        note: 'Designed 12 hero promo carousels & Driver Hero visual frames in Figma. Ready for Supervisor QC review.',
+        note: 'Designed & exported 12 hero promo carousels & Driver Hero visual frames in Figma/PNG. Ready for Supervisor 100% QC review.',
         externalDriveRef: 'https://www.figma.com/file/ride-commute-social-pack',
         eventCode: 'EVT_GFX_DESIGN_CONFIRMED',
         timestamp: '2024-10-20 17:15'
+      }
+    ]
+  };
+  return stages;
+}
+
+function buildSeededVideoStagesReadyForSocial() {
+  const stages = createWorkflowStagesForServiceLine('Video Production', 'proj-7', '2024-10-04', seedAssignees);
+  stages[0] = {
+    ...stages[0],
+    status: 'Approved',
+    qc_status: 'Approved',
+    is_100_percent_confirmed: false,
+    completionNote: 'Finalized 45s mobile banking promo script, storyboard & shot list.',
+    externalDriveRef: 'https://drive.google.com/drive/folders/dashen-mobile-reel-script',
+    qcNote: 'Script & hook pacing approved for studio shoot.',
+    confirmedAt: '2024-10-08 11:20',
+    confirmedBy: 'Hanna Girma',
+    approvedAt: '2024-10-09 09:00',
+    approvedBy: 'Kidist Tsegaye',
+    history: []
+  };
+  stages[1] = {
+    ...stages[1],
+    status: 'Approved',
+    qc_status: 'Not Required',
+    is_100_percent_confirmed: false,
+    completionNote: 'Filmed 4K studio & street B-roll scenes with Sony FX3 + wireless lavalier sync audio.',
+    externalDriveRef: 'NAS-02/RawFootage/PRJ-24-07',
+    confirmedAt: '2024-10-15 17:40',
+    confirmedBy: 'Yonas Bekele',
+    approvedAt: '2024-10-15 17:40',
+    approvedBy: 'Auto-Unlocked (No QC Gate)',
+    history: []
+  };
+  stages[2] = {
+    ...stages[2],
+    status: 'Approved (100% Confirmed)',
+    qc_status: 'Approved',
+    is_100_percent_confirmed: true,
+    completionNote: 'Color-graded & sound-mixed 9:16 Reels/TikTok + 16:9 YouTube master exports with Amharic/English subtitles.',
+    externalDriveRef: 'https://drive.google.com/drive/folders/dashen-mobile-promo-100-final',
+    qcNote: '100% client & Production Supervisor confirmed. Cleared for ROL-16 Social Media Manager publishing.',
+    confirmedAt: '2024-10-22 15:10',
+    confirmedBy: 'Bereket Alemu',
+    approvedAt: '2024-10-23 10:30',
+    approvedBy: 'Kidist Tsegaye',
+    history: [
+      {
+        id: 'hn-seed-vid7-qc',
+        action: 'QC_APPROVED',
+        actorName: 'Kidist Tsegaye',
+        actorRole: 'Production Supervisor',
+        actorRoleCode: 'ROL-01',
+        note: '[100% Confirmed for Social Media Queue] 100% client & Production Supervisor confirmed. Cleared for ROL-16 Social Media Manager publishing.',
+        eventCode: 'EVT_SUPERVISOR_QC_100_CONFIRMED',
+        timestamp: '2024-10-23 10:30'
       }
     ]
   };
@@ -796,7 +872,12 @@ export const initialProjects: Project[] = [
     billingInvoiceId: 'INV-2024-099',
     workflowStages: createWorkflowStagesForServiceLine('Video Production', 'proj-4', '2024-08-01', seedAssignees).map((s) => ({
       ...s,
-      status: 'Delivered'
+      status: 'Delivered',
+      qc_status: s.qcGate ? 'Approved' : 'Not Required',
+      is_100_percent_confirmed: Boolean(s.requires100PercentConfirmationOnQC || s.isSocialPublishingStage),
+      published_url_note: s.isSocialPublishingStage
+        ? 'Platform: Instagram Reels | Live Post URL: https://instagram.com/reel/kuriftu-entoto-vip | Publish Time: 2024-10-14 18:00'
+        : undefined
     })),
     operationsEvents: [
       {
@@ -812,6 +893,39 @@ export const initialProjects: Project[] = [
       }
     ],
     createdAt: '2024-07-25'
+  },
+  {
+    id: 'proj-7',
+    projectId: 'PRJ-24-07',
+    name: 'Dashen Mobile Banking 45s Promo Reel',
+    clientId: 'cli-2',
+    projectManagerId: 'emp-3',
+    budget: 540000,
+    spent: 410000,
+    startDate: '2024-10-04',
+    endDate: '2024-11-18',
+    priority: 'High',
+    status: 'Active',
+    progressPercentage: 68,
+    deliverables: '45s Mobile Banking Promo Video (9:16 Reels/TikTok & 16:9 YouTube Master) — 100% Confirmed for Social Publishing',
+    serviceLine: 'Video Production',
+    workflowStages: buildSeededVideoStagesReadyForSocial(),
+    operationsEvents: [
+      {
+        id: 'evt-seed-7',
+        eventCode: 'EVT_SUPERVISOR_QC_100_CONFIRMED',
+        projectId: 'proj-7',
+        stageId: 'proj-7-stg-3',
+        stageName: 'Post-Production',
+        actorName: 'Kidist Tsegaye',
+        actorRoleCode: 'ROL-01',
+        summary: 'Production Supervisor approved WF-VID-03 as Approved (100% Confirmed) -> Unlocked WF-VID-04 (Social Media Posting) for ROL-16 Social Media Manager.',
+        note: '100% client & Production Supervisor confirmed. Cleared for ROL-16 Social Media Manager publishing.',
+        externalDriveRef: 'https://drive.google.com/drive/folders/dashen-mobile-promo-100-final',
+        timestamp: '2024-10-23 10:30'
+      }
+    ],
+    createdAt: '2024-10-04'
   }
 ];
 

@@ -196,7 +196,8 @@ export type OperationRoleCode =
   | 'ROL-05'
   | 'ROL-06'
   | 'ROL-07'
-  | 'ROL-08';
+  | 'ROL-08'
+  | 'ROL-16';
 
 export type StageStatus =
   | 'Not Started'
@@ -204,22 +205,34 @@ export type StageStatus =
   | 'Confirmed - Pending QC'
   | 'Revision Needed'
   | 'Approved'
+  | 'Approved (100% Confirmed)'
+  | 'Published'
   | 'Delivered';
+
+export type StageQCStatus = 'Pending' | 'Approved' | 'Revision Needed' | 'Not Required';
 
 export interface StageHandoffNote {
   id: string;
-  action: 'STARTED' | 'CONFIRMED_DONE' | 'QC_APPROVED' | 'REVISION_REQUESTED' | 'CLIENT_DELIVERED';
+  action:
+    | 'STARTED'
+    | 'CONFIRMED_DONE'
+    | 'QC_APPROVED'
+    | 'REVISION_REQUESTED'
+    | 'PUBLISHED_CONFIRMED'
+    | 'CLIENT_DELIVERED';
   actorName: string;
   actorRole: UserRole;
   actorRoleCode: OperationRoleCode;
   note: string;
   externalDriveRef?: string;
+  published_url_note?: string;
   eventCode?: string;
   timestamp: string;
 }
 
 export interface WorkflowStage {
   id: string;
+  workflowCode?: string;
   stageNumber: number;
   name: string;
   roleCode: OperationRoleCode;
@@ -230,7 +243,15 @@ export interface WorkflowStage {
   notePlaceholder: string;
   eventCode: string;
   qcGate: boolean;
+  requires100PercentConfirmationOnQC?: boolean;
+  isSocialPublishingStage?: boolean;
   status: StageStatus;
+  qc_status?: StageQCStatus;
+  is_100_percent_confirmed?: boolean;
+  published_url_note?: string;
+  publishedPlatform?: string;
+  publishedLiveUrl?: string;
+  publishedTime?: string;
   assigneeId?: string;
   assigneeName?: string;
   dueDate: string;
