@@ -324,6 +324,54 @@
         "isPinned": { "type": "boolean" }
       },
       "required": ["id", "channelId", "senderId", "senderName", "content"]
+    },
+    "SocialHubItem": {
+      "title": "SocialHubItem",
+      "description": "Scheduled social media video or graphic item synced with Operations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "linkedProjectId": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "contentType": { "type": "string", "enum": ["Video", "Graphic"] },
+        "platform": { "type": "string", "enum": ["Instagram", "Facebook", "TikTok", "LinkedIn", "YouTube"] },
+        "scheduledDate": { "type": "string" },
+        "scheduledTime": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pre-Production", "Production", "Post-Production", "Ready to Post (QC Confirmed)", "Posted Successfully"] },
+        "livePostUrl": { "type": "string" },
+        "postedAt": { "type": "string" },
+        "postedBy": { "type": "string" }
+      },
+      "required": ["id", "clientId", "title", "contentType", "platform", "scheduledDate", "status"]
+    },
+    "ClientMonthlyQuota": {
+      "title": "ClientMonthlyQuota",
+      "description": "Contracted monthly video and graphic quotas per client",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string" },
+        "videosQuota": { "type": "number" },
+        "graphicsQuota": { "type": "number" }
+      },
+      "required": ["clientId", "videosQuota", "graphicsQuota"]
+    },
+    "ClientOperationsFeedEntry": {
+      "title": "ClientOperationsFeedEntry",
+      "description": "Operations handoff and publishing activity log for Social Media Hub",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemTitle": { "type": "string", "maxLength": 200 },
+        "contentType": { "type": "string", "enum": ["Video", "Graphic"] },
+        "eventCode": { "type": "string" },
+        "summary": { "type": "string", "maxLength": 500 },
+        "actorName": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "clientId", "eventCode", "summary"]
     }
   },
   "firestore": {
@@ -350,6 +398,18 @@
     "/contentAssets/{contentId}": {
       "schema": "ContentAsset",
       "description": "Social media content items in OTP SMM pipeline"
+    },
+    "/socialHubItems/{itemId}": {
+      "schema": "SocialHubItem",
+      "description": "Social Media Hub scheduled deliverables synced with Operations"
+    },
+    "/clientMonthlyQuotas/{clientId}": {
+      "schema": "ClientMonthlyQuota",
+      "description": "Monthly video and graphic retainer quotas per client"
+    },
+    "/socialOperationsFeed/{entryId}": {
+      "schema": "ClientOperationsFeedEntry",
+      "description": "Live activity feed for Social Media Hub operations"
     },
     "/adCampaigns/{campaignId}": {
       "schema": "AdCampaign",

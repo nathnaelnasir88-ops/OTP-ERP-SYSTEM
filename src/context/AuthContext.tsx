@@ -44,6 +44,15 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const LOCAL_STORAGE_PROFILE_KEY = 'OTP_ERP_USER_PROFILE';
 const LOCAL_STORAGE_MEMBERS_KEY = 'OTP_ERP_MANAGED_MEMBERS';
 
+const BOOTSTRAP_ADMIN_EMAIL = 'nathnaelnasir88@gmail.com';
+
+const resolveDefaultRoleForEmail = (email?: string | null): { role: UserRole; department: Department } => {
+  if (email && email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
+    return { role: 'Super Administrator', department: 'Management' };
+  }
+  return { role: 'Employee', department: 'Marketing' };
+};
+
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
@@ -57,7 +66,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [loading, setLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
-
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -66,17 +74,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           const userDocRef = doc(db, 'users', firebaseUser.uid);
           const snap = await getDoc(userDocRef);
           if (snap.exists()) {
-            const data = snap.data() as UserProfile;
-            setUserProfile(data);
-            localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(data));
+            const existing = snap.data() as UserProfile;
+            const isBootstrapAdmin =
+              firebaseUser.email?.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+            const resolvedProfile: UserProfile =
+              isBootstrapAdmin && existing.role !== 'Super Administrator'
+                ? { ...existing, role: 'Super Administrator', department: 'Management' }
+                : existing;
+            setUserProfile(resolvedProfile);
+            localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(resolvedProfile));
           } else {
-            // Create user doc if not yet in Firestore
+            const defaults = resolveDefaultRoleForEmail(firebaseUser.email);
             const newProfile: UserProfile = {
               id: firebaseUser.uid,
               email: firebaseUser.email || '',
               fullName: firebaseUser.displayName || 'OTP Team Member',
-              role: 'Managing Director',
-              department: 'Management',
+              role: defaults.role,
+              department: defaults.department,
               avatarUrl:
                 firebaseUser.photoURL ||
                 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
@@ -95,7 +109,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           console.warn('Firestore fetch failed, using fallback profile:', err);
         }
       } else {
-        // If no firebaseUser, retain existing session or default to demo user for exploration
         const saved = localStorage.getItem(LOCAL_STORAGE_PROFILE_KEY);
         if (!saved) {
           setUserProfile(initialCurrentUser);
@@ -109,7 +122,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const clearAuthError = () => setAuthError(null);
 
-  // 1. Google Sign-In with popup
+  // 1. Google Sign-In with popup (preserves existing Firestore role & bootstraps admin email)
   const loginWithGoogle = async () => {
     setLoading(true);
     setAuthError(null);
@@ -118,22 +131,45 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       provider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, provider);
       const firebaseUser = result.user;
+      const userDocRef = doc(db, 'users', firebaseUser.uid);
 
-      const profile: UserProfile = {
-        id: firebaseUser.uid,
-        email: firebaseUser.email || '',
-        fullName: firebaseUser.displayName || 'Agency Member',
-        role: 'Managing Director',
-        department: 'Management',
-        avatarUrl:
-          firebaseUser.photoURL ||
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-        status: 'Active',
-        createdAt: new Date().toISOString()
-      };
+      let profile: UserProfile | null = null;
+      try {
+        const existingSnap = await getDoc(userDocRef);
+        if (existingSnap.exists()) {
+          const existing = existingSnap.data() as UserProfile;
+          const isBootstrapAdmin =
+            firebaseUser.email?.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+          profile = {
+            ...existing,
+            email: firebaseUser.email || existing.email,
+            fullName: existing.fullName || firebaseUser.displayName || 'Agency Member',
+            avatarUrl: firebaseUser.photoURL || existing.avatarUrl,
+            role: isBootstrapAdmin ? 'Super Administrator' : existing.role
+          };
+        }
+      } catch {
+        // Fall through to create profile below
+      }
+
+      if (!profile) {
+        const defaults = resolveDefaultRoleForEmail(firebaseUser.email);
+        profile = {
+          id: firebaseUser.uid,
+          email: firebaseUser.email || '',
+          fullName: firebaseUser.displayName || 'Agency Member',
+          role: defaults.role,
+          department: defaults.department,
+          avatarUrl:
+            firebaseUser.photoURL ||
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+          status: 'Active',
+          createdAt: new Date().toISOString()
+        };
+      }
 
       try {
-        await setDoc(doc(db, 'users', firebaseUser.uid), profile, { merge: true });
+        await setDoc(userDocRef, profile, { merge: true });
       } catch (e) {
         console.warn('Firestore write warning:', e);
       }
@@ -313,10 +349,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return next;
     });
 
-    try {
-      await setDoc(doc(db, 'users', userProfile.id), safeUpdates, { merge: true });
-    } catch (e) {
-      console.warn('Firestore update profile warning:', e);
+    if (auth.currentUser) {
+      try {
+        await setDoc(doc(db, 'users', userProfile.id), safeUpdates, { merge: true });
+      } catch (e) {
+        console.warn('Firestore update profile warning:', e);
+      }
     }
   };
 
@@ -336,26 +374,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setManagedAccounts(nextAccounts);
     localStorage.setItem(LOCAL_STORAGE_MEMBERS_KEY, JSON.stringify(nextAccounts));
 
-    // Persist to Firestore
-    try {
-      const userDoc: UserProfile = {
-        id: newId,
-        email: newMember.email,
-        username: newMember.username,
-        fullName: newMember.fullName,
-        role: newMember.role,
-        department: newMember.department,
-        phone: newMember.phone,
-        position: newMember.position,
-        avatarUrl:
-          newMember.avatarUrl ||
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-        status: 'Active',
-        createdAt: newMember.createdAt
-      };
-      await setDoc(doc(db, 'users', newId), userDoc);
-    } catch (err) {
-      console.warn('Could not persist new member to Firestore:', err);
+    if (auth.currentUser) {
+      try {
+        const userDoc: UserProfile = {
+          id: newId,
+          email: newMember.email,
+          username: newMember.username,
+          fullName: newMember.fullName,
+          role: newMember.role,
+          department: newMember.department,
+          phone: newMember.phone,
+          position: newMember.position,
+          avatarUrl:
+            newMember.avatarUrl ||
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+          status: 'Active',
+          createdAt: newMember.createdAt
+        };
+        await setDoc(doc(db, 'users', newId), userDoc);
+      } catch (err) {
+        console.warn('Could not persist new member to Firestore:', err);
+      }
     }
 
     return newMember;
@@ -365,10 +404,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const nextAccounts = managedAccounts.map((acc) => (acc.id === id ? { ...acc, ...updates } : acc));
     setManagedAccounts(nextAccounts);
     localStorage.setItem(LOCAL_STORAGE_MEMBERS_KEY, JSON.stringify(nextAccounts));
-    try {
-      await setDoc(doc(db, 'users', id), updates, { merge: true });
-    } catch (e) {
-      console.warn('Could not update member in Firestore:', e);
+    if (auth.currentUser) {
+      try {
+        await setDoc(doc(db, 'users', id), updates, { merge: true });
+      } catch (e) {
+        console.warn('Could not update member in Firestore:', e);
+      }
     }
   };
 

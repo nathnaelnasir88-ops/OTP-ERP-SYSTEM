@@ -33,12 +33,11 @@ import {
   BadgeAlert,
   Edit3,
   X,
-  Award
+  Clock
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { useAuth } from '../../context/AuthContext';
-import { UserRole, Department, SidebarTone, LogoStyle, LayoutDensity, BorderRadiusOption, ManagedUserAccount } from '../../types';
-import { ERA_LIST, getEraDefinition } from '../../utils/eraSystems';
+import { UserRole, Department, ManagedUserAccount } from '../../types';
 
 export const SettingsModule: React.FC = () => {
   const {
@@ -48,14 +47,9 @@ export const SettingsModule: React.FC = () => {
     setUserRole,
     resetToSampleData,
     isFirebaseConnected,
-    theme,
-    updateTheme,
-    setEra,
-    resetTheme,
     addEmployee,
     recordAuditLog,
-    setIsTimeRewardsModalOpen,
-    rewardConfig
+    setIsTimeRewardsModalOpen
   } = useERP();
 
   const {
@@ -69,12 +63,12 @@ export const SettingsModule: React.FC = () => {
 
   const isSuperAdmin = userProfile?.role === 'Super Administrator';
 
-  type SettingsTab = 'profile' | 'brand' | 'members' | 'roles' | 'company' | 'system';
+  type SettingsTab = 'profile' | 'members' | 'roles' | 'company' | 'system';
   const [activeTab, setActiveTab] = useState<SettingsTab>(isSuperAdmin ? 'members' : 'profile');
 
-  // Enforce access control: if user is not Super Administrator, clamp to 'profile' or 'brand'
+  // Enforce access control: if user is not Super Administrator, clamp to 'profile'
   useEffect(() => {
-    if (!isSuperAdmin && activeTab !== 'profile' && activeTab !== 'brand') {
+    if (!isSuperAdmin && activeTab !== 'profile') {
       setActiveTab('profile');
     }
   }, [isSuperAdmin, activeTab]);
@@ -445,31 +439,14 @@ export const SettingsModule: React.FC = () => {
             <span>My Profile</span>
           </button>
 
-          {/* BRAND & UI TAB (Full for Super Admin, Read-Only for other roles) */}
-          <button
-            onClick={() => setActiveTab('brand')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'brand'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: theme.accentColor }}
-            />
-            <span>Brand & UI Design {isSuperAdmin ? 'Studio' : '(Read-Only)'}</span>
-            {!isSuperAdmin && <Lock className="w-3 h-3 text-slate-400 ml-0.5" />}
-          </button>
-
-          {/* TIME SPENT & LOGICAL REWARDS ENGINE STUDIO BUTTON */}
+          {/* ERP SCREEN TIME BUTTON */}
           <button
             type="button"
             onClick={() => setIsTimeRewardsModalOpen(true)}
             className="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-slate-700 hover:bg-white hover:text-slate-900 cursor-pointer"
           >
-            <Award className="w-3.5 h-3.5 text-amber-500" />
-            <span>Time & Rewards Engine ({rewardConfig.method})</span>
+            <Clock className="w-3.5 h-3.5 text-[#545454]" />
+            <span>ERP Screen Time</span>
           </button>
 
           {/* ADMIN-ONLY TABS */}
@@ -530,12 +507,11 @@ export const SettingsModule: React.FC = () => {
         <div className="flex items-center gap-2 text-xs">
           <span className="text-slate-400">Current Role:</span>
           <span
-            className="px-2.5 py-1 rounded-lg font-bold text-[11px] border"
-            style={{
-              backgroundColor: isSuperAdmin ? `${theme.accentColor}25` : '#f1f5f9',
-              borderColor: isSuperAdmin ? `${theme.accentColor}60` : '#cbd5e1',
-              color: isSuperAdmin ? '#7c5800' : '#334155'
-            }}
+            className={`px-2.5 py-1 rounded-lg font-bold text-[11px] border ${
+              isSuperAdmin
+                ? 'bg-[#FCB713]/20 border-[#FCB713]/60 text-[#7c5800]'
+                : 'bg-slate-100 border-slate-300 text-slate-700'
+            }`}
           >
             {userProfile?.role || currentUser.role}
           </span>
@@ -684,11 +660,7 @@ export const SettingsModule: React.FC = () => {
             <div className="pt-3 border-t border-slate-100 flex justify-end">
               <button
                 type="submit"
-                style={{
-                  backgroundColor: theme.accentColor,
-                  color: '#1a1a1a'
-                }}
-                className="px-5 py-2.5 rounded-xl font-bold text-xs shadow-xs hover:opacity-90 transition-all flex items-center gap-1.5"
+                className="px-5 py-2.5 rounded-xl font-bold text-xs bg-[#FCB713] hover:bg-[#e5a510] text-[#1d1d1f] shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>Save Profile Changes</span>
@@ -945,12 +917,7 @@ export const SettingsModule: React.FC = () => {
                 </span>
                 <button
                   type="submit"
-                  style={{
-                    backgroundColor: theme.primaryColor,
-                    color: theme.accentColor,
-                    borderColor: theme.accentColor
-                  }}
-                  className="px-5 py-2.5 border rounded-xl font-bold shadow-xs hover:brightness-110 transition-all flex items-center gap-2"
+                  className="px-5 py-2.5 border border-[#FCB713] bg-[#545454] text-[#FCB713] rounded-xl font-bold shadow-xs hover:brightness-110 transition-all flex items-center gap-2 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Provision Member Account</span>
@@ -1306,359 +1273,7 @@ export const SettingsModule: React.FC = () => {
         </div>
       )}
 
-      {/* =========================================================================
-          TAB 3: BRAND & UI DESIGN STUDIO (FULL CONTROL)
-          ========================================================================= */}
-      {activeTab === 'brand' && (
-        <div className="space-y-6 text-xs">
-          {/* Super Admin Restriction Alert Banner */}
-          {!isSuperAdmin && (
-            <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-900 shadow-xs">
-              <Lock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-bold flex items-center gap-2">
-                  <span>UI Design System Managed by Super Administrator</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-200/60 font-mono text-amber-800">
-                    {userProfile?.role || currentUser.role}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-amber-800/90 leading-relaxed">
-                  Only the <strong>Super Administrator</strong> has privilege to change design eras, corporate colors, sidebar styling, and interface simplicity. You are viewing active system designs in read-only mode.
-                </p>
-              </div>
-            </div>
-          )}
 
-          {/* Header & Status */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl overflow-hidden bg-black flex items-center justify-center shadow-md shrink-0 border border-black/20">
-                <img
-                  src={theme.logoImageUrl || '/assets/aistudio/2025-07-24_12.34.50_1f1aaac7.jpg'}
-                  alt={theme.companyName || 'OTP'}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                  <span>Open Technology PLC Brand & UI Design Studio</span>
-                  <span
-                    className="text-[10px] px-2.5 py-0.5 rounded-full font-bold font-mono uppercase"
-                    style={{ backgroundColor: `${theme.accentColor}25`, color: '#7c5800' }}
-                  >
-                    Active Aesthetic
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Complete control over primary colors, golden accents, agency logo, layout density, and interface simplicity.
-                </p>
-              </div>
-            </div>
-
-            {isSuperAdmin ? (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    updateTheme({
-                      primaryColor: '#545454',
-                      accentColor: '#feb913',
-                      sidebarTone: 'charcoal'
-                    });
-                    setSavedSuccess(true);
-                    setSuccessMessage('Signature OTP palette #545454 and #feb913 applied!');
-                    setTimeout(() => setSavedSuccess(false), 3000);
-                  }}
-                  className="px-3.5 py-2 text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-                  style={{
-                    backgroundColor: '#feb913',
-                    color: '#1a1a1a',
-                    border: '1px solid #e5a408'
-                  }}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Apply #545454 & #feb913 OTP Signature</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetTheme();
-                    setSavedSuccess(true);
-                    setSuccessMessage('UI theme reset to standard defaults.');
-                    setTimeout(() => setSavedSuccess(false), 3000);
-                  }}
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset Defaults</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 font-semibold text-xs">
-                <Lock className="w-3.5 h-3.5 text-amber-600" />
-                <span>Customization Locked (Admin Only)</span>
-              </div>
-            )}
-          </div>
-
-          {/* Grid Layout: Controls & Live Sandbox */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left 2 Cols: Controls */}
-            <fieldset disabled={!isSuperAdmin} className={`lg:col-span-2 space-y-6 ${!isSuperAdmin ? 'opacity-85' : ''}`}>
-              {/* Era Design Systems Selection */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#1ec94c]" />
-                    <span>ERP Era Design Systems</span>
-                  </div>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">
-                    Morphs entire ERP UI
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {ERA_LIST.map((era) => {
-                    const isSelected = (theme.era || 'cognify-bento') === era.id;
-                    return (
-                      <button
-                        key={era.id}
-                        type="button"
-                        disabled={!isSuperAdmin}
-                        onClick={() => {
-                          if (!isSuperAdmin) return;
-                          setEra(era.id);
-                          setSuccessMessage(`Activated ${era.name}! Every area in the ERP system has updated.`);
-                          setSavedSuccess(true);
-                          setTimeout(() => setSavedSuccess(false), 3000);
-                        }}
-                        className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                          isSelected
-                            ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-xs'
-                            : !isSuperAdmin
-                            ? 'border-slate-200 bg-slate-50/50 cursor-not-allowed opacity-75'
-                            : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 cursor-pointer'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="text-base">{era.iconEmoji}</span>
-                            <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-700">
-                              {era.eraName.split(' ')[0]}
-                            </span>
-                          </div>
-                          <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                            <span>{era.name}</span>
-                            {isSelected && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#1ec94c]" />
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">
-                            {era.tagline}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 mt-2 border-t border-slate-100 text-[10px]">
-                          <div className="flex items-center gap-1">
-                            <div className="w-3.5 h-3.5 rounded-full border border-black/10" style={{ backgroundColor: era.primaryColor }} />
-                            <div className="w-3.5 h-3.5 rounded-full border border-black/10" style={{ backgroundColor: era.accentColor }} />
-                          </div>
-                          <span className={`font-bold flex items-center gap-1 ${isSelected ? 'text-[#1ec94c]' : !isSuperAdmin ? 'text-slate-400' : 'text-slate-600'}`}>
-                            {isSelected ? 'Active Era' : !isSuperAdmin ? <><Lock className="w-2.5 h-2.5 text-slate-400" /> Admin Only</> : 'Switch Era →'}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Presets */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-                <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Palette className="w-4 h-4" style={{ color: theme.accentColor }} />
-                  <span>Curated Agency Palettes</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {[
-                    {
-                      name: 'OTP Agency Signature',
-                      tagline: 'Charcoal #545454 & Golden Sun #feb913',
-                      primary: '#545454',
-                      accent: '#feb913',
-                      sidebar: 'charcoal' as SidebarTone
-                    },
-                    {
-                      name: 'Dark Slate & Amber',
-                      tagline: 'Deep onyx foundation with amber gold',
-                      primary: '#27272a',
-                      accent: '#f59e0b',
-                      sidebar: 'dark' as SidebarTone
-                    },
-                    {
-                      name: 'Clean Executive White',
-                      tagline: 'Crisp light border with warm yellow highlight',
-                      primary: '#475569',
-                      accent: '#feb913',
-                      sidebar: 'light' as SidebarTone
-                    },
-                    {
-                      name: 'High-Impact Gold Accent',
-                      tagline: 'Solid charcoal backdrop with golden neon edge',
-                      primary: '#333333',
-                      accent: '#feb913',
-                      sidebar: 'accent-border' as SidebarTone
-                    }
-                  ].map((preset) => (
-                    <button
-                      key={preset.name}
-                      onClick={() => {
-                        updateTheme({
-                          primaryColor: preset.primary,
-                          accentColor: preset.accent,
-                          sidebarTone: preset.sidebar
-                        });
-                      }}
-                      className="p-3 rounded-xl border text-left transition-all hover:shadow-md flex items-center justify-between"
-                      style={{
-                        borderColor: theme.primaryColor === preset.primary && theme.accentColor === preset.accent ? theme.accentColor : '#e2e8f0',
-                        backgroundColor: theme.primaryColor === preset.primary && theme.accentColor === preset.accent ? `${theme.accentColor}10` : '#ffffff'
-                      }}
-                    >
-                      <div>
-                        <div className="font-bold text-slate-900">{preset.name}</div>
-                        <div className="text-[10px] text-slate-500">{preset.tagline}</div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <div className="w-5 h-5 rounded-full border shadow-xs" style={{ backgroundColor: preset.primary }} />
-                        <div className="w-5 h-5 rounded-full border shadow-xs" style={{ backgroundColor: preset.accent }} />
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Exact Colors Picker */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-                <div className="font-bold text-slate-900 text-sm">Fine-Tune Color Codes</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Primary Color (Hex)</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={theme.primaryColor}
-                        onChange={(e) => updateTheme({ primaryColor: e.target.value })}
-                        className="w-10 h-10 rounded-lg cursor-pointer border p-0.5"
-                      />
-                      <input
-                        type="text"
-                        value={theme.primaryColor}
-                        onChange={(e) => updateTheme({ primaryColor: e.target.value })}
-                        className="flex-1 px-3 py-2 border rounded-xl font-mono text-xs uppercase"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Accent Gold Color (Hex)</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={theme.accentColor}
-                        onChange={(e) => updateTheme({ accentColor: e.target.value })}
-                        className="w-10 h-10 rounded-lg cursor-pointer border p-0.5"
-                      />
-                      <input
-                        type="text"
-                        value={theme.accentColor}
-                        onChange={(e) => updateTheme({ accentColor: e.target.value })}
-                        className="flex-1 px-3 py-2 border rounded-xl font-mono text-xs uppercase"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Sidebar Tone & Layout Density */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-                <div className="font-bold text-slate-900 text-sm">Sidebar Theme & Layout Density</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(['charcoal', 'dark', 'light', 'accent-border'] as SidebarTone[]).map((tone) => (
-                    <button
-                      key={tone}
-                      onClick={() => updateTheme({ sidebarTone: tone })}
-                      className={`p-2.5 rounded-xl border text-center capitalize font-semibold transition-all ${
-                        theme.sidebarTone === tone
-                          ? 'border-amber-400 bg-amber-50 text-amber-900 font-bold shadow-xs'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {tone.replace('-', ' ')}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <div className="font-semibold text-slate-800">Interface Simplicity Mode</div>
-                    <div className="text-[11px] text-slate-500">Minimize decorative cards for faster operational navigation</div>
-                  </div>
-                  <button
-                    onClick={() => updateTheme({ hideDecorativeCards: !theme.hideDecorativeCards })}
-                    className={`px-3 py-1.5 rounded-xl font-semibold border transition-all ${
-                      theme.hideDecorativeCards
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-100 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {theme.hideDecorativeCards ? 'Simplicity Mode Active' : 'Normal Visuals'}
-                  </button>
-                </div>
-              </div>
-            </fieldset>
-
-            {/* Right Col: Live Interactive Preview */}
-            <div className="space-y-4">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-                <div className="font-bold text-slate-900 text-sm flex items-center justify-between">
-                  <span>Theme Live Preview</span>
-                  <span className="text-[10px] text-slate-400">Real-time</span>
-                </div>
-
-                <div className="p-4 rounded-xl border border-slate-200 space-y-3 bg-slate-50/50">
-                  <div
-                    className="p-3 rounded-xl flex items-center justify-between text-white shadow-xs"
-                    style={{ backgroundColor: theme.primaryColor }}
-                  >
-                    <div className="font-bold">Primary Element</div>
-                    <span
-                      className="px-2 py-0.5 rounded-full font-bold text-[10px]"
-                      style={{ backgroundColor: theme.accentColor, color: '#1a1a1a' }}
-                    >
-                      Accent Badge
-                    </span>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      className="flex-1 py-2 font-bold rounded-xl text-center shadow-xs"
-                      style={{ backgroundColor: theme.accentColor, color: '#1a1a1a' }}
-                    >
-                      Gold Action (#feb913)
-                    </button>
-                    <button
-                      className="flex-1 py-2 font-semibold text-white rounded-xl text-center shadow-xs"
-                      style={{ backgroundColor: theme.primaryColor }}
-                    >
-                      Charcoal (#545454)
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* =========================================================================
           TAB 4: ROLE-BASED ACCESS CONTROL (RBAC) MATRIX (SUPER ADMIN ONLY)

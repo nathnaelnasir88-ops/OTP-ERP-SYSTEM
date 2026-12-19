@@ -178,4 +178,13 @@ export function canChangeUIDesign(role: UserRole): boolean {
   return role === 'Super Administrator';
 }
 
+/**
+ * Client Account Creation & ERP Scope Distribution Authority
+ * Strictly restricted to Super Administrator.
+ */
+export function canCreateClient(role: UserRole): boolean {
+  return role === 'Super Administrator';
+}
+
+
 

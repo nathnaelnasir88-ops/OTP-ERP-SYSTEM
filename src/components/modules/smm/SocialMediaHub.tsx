@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ExternalLink,
   X,
   CalendarPlus,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  FileText
 } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -30,12 +31,17 @@ import {
   ScheduleViewMode
 } from './MonthlyScheduleGrid';
 import { PostDetailDrawer } from './PostDetailDrawer';
+import { ClientDeliverableReportModal } from '../crm/ClientDeliverableReportModal';
 
 export const SocialMediaHub: React.FC = () => {
   const {
     clients,
     projects,
+    adCampaigns,
+    invoices,
+    transactions,
     currentUser,
+    activeSubSection,
     socialHubItems,
     clientMonthlyQuotas,
     socialOperationsFeed,
@@ -48,12 +54,19 @@ export const SocialMediaHub: React.FC = () => {
 
   const now = new Date();
   const [selectedClientId, setSelectedClientId] = useState<string>(clients[0]?.id || 'cli-1');
+
+  useEffect(() => {
+    if (activeSubSection && clients.some((c) => c.id === activeSubSection)) {
+      setSelectedClientId(activeSubSection);
+    }
+  }, [activeSubSection, clients]);
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [selectedMonthIndex, setSelectedMonthIndex] = useState<number>(now.getMonth());
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('calendar');
   const [statusFilter, setStatusFilter] = useState<ScheduleStatusFilter>('all');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [showOpsFeed, setShowOpsFeed] = useState<boolean>(true);
+  const [showMonthlyReport, setShowMonthlyReport] = useState<boolean>(false);
 
   // Quick "+ Schedule Post" Modal State
   const [scheduleModalDate, setScheduleModalDate] = useState<string | null>(null);
@@ -202,7 +215,24 @@ export const SocialMediaHub: React.FC = () => {
         monthSummaries={monthSummaries}
       />
 
-      {/* B. Monthly Deliverables & Remaining Quota KPI Bar */}
+      {/* B. Monthly Deliverables & Remaining Quota KPI Bar + Monthly PDF Export */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="text-xs font-semibold text-[#545454]">
+          {activeClient?.companyName || 'Agency Client'} · {MONTH_SHORT_LABELS[selectedMonthIndex]}{' '}
+          {selectedYear} Deliverables
+        </div>
+        {activeClient && (
+          <button
+            type="button"
+            data-testid="smh-monthly-report-btn"
+            onClick={() => setShowMonthlyReport(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-[#1d1d1f] shadow-2xs cursor-pointer transition-colors"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#FCB713]" />
+            <span>Monthly PDF Report</span>
+          </button>
+        )}
+      </div>
       <ClientQuotaHeader kpis={monthKPIs} monthLabel={MONTH_SHORT_LABELS[selectedMonthIndex]} />
 
       {/* C. Current Month Posting Schedule (Days 1-31 Calendar Grid & List View) */}
@@ -511,6 +541,21 @@ export const SocialMediaHub: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {showMonthlyReport && activeClient && (
+        <ClientDeliverableReportModal
+          client={activeClient}
+          initialYear={selectedYear}
+          initialMonthIndex={selectedMonthIndex}
+          socialHubItems={socialHubItems}
+          clientMonthlyQuotas={clientMonthlyQuotas}
+          projects={projects}
+          adCampaigns={adCampaigns}
+          invoices={invoices}
+          transactions={transactions}
+          onClose={() => setShowMonthlyReport(false)}
+        />
       )}
     </div>
   );

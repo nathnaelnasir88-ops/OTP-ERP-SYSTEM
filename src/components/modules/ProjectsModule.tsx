@@ -14,6 +14,9 @@ import {
 } from '../../utils/operationsWorkflow';
 import { StageCard } from './projects/StageCard';
 import { NewOperationsProjectModal } from './projects/NewOperationsProjectModal';
+import { canCreateClient } from '../../utils/rbac';
+import { OperationsBottleneckRadar } from '../common/OperationsBottleneckRadar';
+import { ClientLogoBadge } from '../common/ClientLogoBadge';
 
 const ROLE_PERSPECTIVE_OPTIONS: { code: OperationRoleCode; role: UserRole; label: string }[] = [
   { code: 'ROL-01', role: 'Production Supervisor', label: 'Production Supervisor (ROL-01)' },
@@ -41,7 +44,6 @@ export const ProjectsModule: React.FC = () => {
     confirmProjectClientDelivery,
     updateProjectStageMeta,
     clients,
-    addClient,
     employees,
     navigateTo
   } = useERP();
@@ -49,7 +51,7 @@ export const ProjectsModule: React.FC = () => {
 
   const realUserRole: UserRole = userProfile?.role || currentUser.role || 'Super Administrator';
   const realUserName: string = userProfile?.fullName || currentUser.fullName || 'Agency Member';
-  const isSuperAdmin = realUserRole === 'Super Administrator';
+  const isSuperAdmin = canCreateClient(realUserRole);
 
   const [adminRoleLens, setAdminRoleLens] = useState<UserRole | null>(null);
   const effectiveRole: UserRole = isSuperAdmin && adminRoleLens ? adminRoleLens : realUserRole;
@@ -91,11 +93,8 @@ export const ProjectsModule: React.FC = () => {
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [showDelivered, setShowDelivered] = useState(false);
 
-  // New project modal + quick add client inline
+  // New project modal
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
-  const [showAddClient, setShowAddClient] = useState(false);
-  const [newClientName, setNewClientName] = useState('');
-  const [newClientContact, setNewClientContact] = useState('');
 
   // Client delivery state
   const [deliveryNote, setDeliveryNote] = useState('');
@@ -160,28 +159,6 @@ export const ProjectsModule: React.FC = () => {
     }),
     [realUserName, effectiveRole, userProfile?.id, currentUser.id]
   );
-
-  const handleQuickAddClient = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newClientName.trim()) return;
-    addClient({
-      clientId: `CLI-${Math.floor(1000 + Math.random() * 9000)}`,
-      companyName: newClientName.trim(),
-      contactPerson: newClientContact.trim() || 'Primary Contact',
-      phone: '',
-      email: '',
-      industry: 'General',
-      address: 'Addis Ababa',
-      assignedAccountManagerId: employees[0]?.id || 'emp-1',
-      contractValue: 0,
-      serviceType: 'Agency Retainer',
-      status: 'Active',
-      notes: ''
-    });
-    setNewClientName('');
-    setNewClientContact('');
-    setShowAddClient(false);
-  };
 
   const handleConfirmClientDelivery = (e: React.FormEvent) => {
     e.preventDefault();
@@ -278,6 +255,8 @@ export const ProjectsModule: React.FC = () => {
         </div>
       </div>
 
+      {isSupervisorView && <OperationsBottleneckRadar compact />}
+
       {/* Main Single-Elevation Two-Pane Workspace */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden grid grid-cols-1 lg:grid-cols-[290px_1fr] min-h-[540px]">
         {/* LEFT PANE: CLIENT LIST */}
@@ -287,47 +266,10 @@ export const ProjectsModule: React.FC = () => {
               <span className="text-xs font-semibold text-slate-900">
                 Clients ({visibleClients.length})
               </span>
-              {isSupervisorView && (
-                <button
-                  type="button"
-                  onClick={() => setShowAddClient(!showAddClient)}
-                  className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                >
-                  {showAddClient ? 'Cancel' : '+ Add Client'}
-                </button>
-              )}
+              <span className="text-[10px] font-medium text-slate-400">
+                Managed in CRM
+              </span>
             </div>
-
-            {showAddClient && isSupervisorView && (
-              <form
-                onSubmit={handleQuickAddClient}
-                className="space-y-2 pt-1 pb-2 border-b border-slate-100"
-              >
-                <input
-                  type="text"
-                  required
-                  value={newClientName}
-                  onChange={(e) => setNewClientName(e.target.value)}
-                  placeholder="Client company name *"
-                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-slate-900"
-                />
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newClientContact}
-                    onChange={(e) => setNewClientContact(e.target.value)}
-                    placeholder="Contact person"
-                    className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-slate-900"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium cursor-pointer shrink-0"
-                  >
-                    Add
-                  </button>
-                </div>
-              </form>
-            )}
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -375,13 +317,20 @@ export const ProjectsModule: React.FC = () => {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-sm truncate ${
-                          isSelected ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'
-                        }`}
-                      >
-                        {client.companyName}
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ClientLogoBadge
+                          name={client.companyName}
+                          logoUrl={client.logoUrl}
+                          size="xs"
+                        />
+                        <span
+                          className={`text-sm truncate ${
+                            isSelected ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'
+                          }`}
+                        >
+                          {client.companyName}
+                        </span>
+                      </div>
                       <span className="text-xs font-mono tabular-nums text-slate-400 shrink-0">
                         {summary.activeCount}
                       </span>
@@ -412,15 +361,22 @@ export const ProjectsModule: React.FC = () => {
             <>
               {/* Client Header */}
               <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-base font-semibold text-slate-900 truncate">
-                    {selectedClient.companyName}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5 truncate">
-                    {selectedClient.contactPerson}
-                    {selectedClient.industry ? ` · ${selectedClient.industry}` : ''}
-                    {selectedClient.phone ? ` · ${selectedClient.phone}` : ''}
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <ClientLogoBadge
+                    name={selectedClient.companyName}
+                    logoUrl={selectedClient.logoUrl}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-slate-900 truncate">
+                      {selectedClient.companyName}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                      {selectedClient.contactPerson}
+                      {selectedClient.industry ? ` · ${selectedClient.industry}` : ''}
+                      {selectedClient.phone ? ` · ${selectedClient.phone}` : ''}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">

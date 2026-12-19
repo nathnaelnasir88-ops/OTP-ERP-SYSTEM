@@ -148,10 +148,66 @@ export interface ManagedUserAccount {
 }
 
 
+export type ERPDistributionMode = 'auto' | 'manual';
+
+export interface ManualPostingSlot {
+  id: string;
+  title: string;
+  contentType: 'Video' | 'Graphic';
+  platform: SMMPlatform;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // e.g., "10:00 AM"
+}
+
+export interface ClientPostingSchedule {
+  /** JS weekday indices: 0 = Sun, 1 = Mon, 2 = Tue, 3 = Wed, 4 = Thu, 5 = Fri, 6 = Sat */
+  daysOfWeek: number[];
+  defaultTime: string;
+  customSlots?: ManualPostingSlot[];
+}
+
+export interface ManualDistributionModules {
+  projects: boolean;
+  smm: boolean;
+  advertising: boolean;
+  tasks: boolean;
+  finance: boolean;
+}
+
+export interface ClientServicePackage {
+  videosPerMonth: number;
+  graphicsPerMonth: number;
+  websitesCount: number;
+  brandingPackagesCount: number;
+  smmEnabled: boolean;
+  smmPlatforms: SMMPlatform[];
+  smmDurationMonths: number;
+  adsCampaignsCount: number;
+  monthlyAdBudget: number;
+  adPlatforms: AdPlatform[];
+  copywritingPacksPerMonth: number;
+  generateRetainerInvoice: boolean;
+  startDate: string;
+  distributionMode?: ERPDistributionMode;
+  postingSchedule?: ClientPostingSchedule;
+  manualModules?: ManualDistributionModules;
+}
+
+export interface ClientDistributionSummary {
+  projectsCreated: number;
+  socialItemsScheduled: number;
+  adCampaignsCreated: number;
+  tasksAssigned: number;
+  invoiceNumber?: string;
+  distributedModules: AppModule[];
+  distributedAt: string;
+}
+
 export interface Client {
   id: string;
   clientId: string;
   companyName: string;
+  logoUrl?: string;
   contactPerson: string;
   phone: string;
   email: string;
@@ -162,6 +218,8 @@ export interface Client {
   serviceType: string;
   status: 'Active' | 'Prospect' | 'Inactive' | 'Churned';
   notes?: string;
+  servicePackage?: ClientServicePackage;
+  distributionSummary?: ClientDistributionSummary;
   createdAt: string;
 }
 
@@ -630,6 +688,7 @@ export interface UserTimeRewardRecord {
   redeemedPoints: number;
   lastActiveTimestamp: string;
   dailyHistory: DailyTimePointEntry[];
+  moduleMinutes?: Partial<Record<AppModule, number>>;
 }
 
 export interface RewardCatalogItem {

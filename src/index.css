@@ -403,3 +403,23 @@ body {
   border-color: var(--otp-accent, #1ec94c);
 }
 
+/* Clean PDF Print Layout for Monthly Client Deliverable Reports */
+@media print {
+  @page {
+    margin: 12mm;
+    size: A4 portrait;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #1d1d1f !important;
+  }
+
+  .erp-printable-report {
+    overflow: visible !important;
+    max-height: none !important;
+    box-shadow: none !important;
+  }
+}
+
+

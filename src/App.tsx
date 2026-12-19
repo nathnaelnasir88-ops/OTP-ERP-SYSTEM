@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ERPProvider, useERP } from './context/ERPContext';
 import { Sidebar } from './components/layout/Sidebar';
@@ -21,13 +21,29 @@ import { ProcurementModule } from './components/modules/ProcurementModule';
 import { ReportsModule } from './components/modules/ReportsModule';
 import { SettingsModule } from './components/modules/SettingsModule';
 import { ChatModule } from './components/modules/ChatModule';
-import { BrandCustomizerModal } from './components/common/BrandCustomizerModal';
-import { TimeRewardsModal } from './components/common/TimeRewardsModal';
+import { ScreenTimeModal } from './components/common/ScreenTimeModal';
+
+const SIDEBAR_COLLAPSE_KEY = 'OTP_ERP_SIDEBAR_COLLAPSED';
 
 const MainContent: React.FC = () => {
   const { currentModule, theme } = useERP();
   const { userProfile, loading } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSE_KEY, String(sidebarCollapsed));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
 
   if (loading) {
     return (
@@ -39,7 +55,9 @@ const MainContent: React.FC = () => {
             className="w-full h-full object-cover"
           />
         </div>
-        <div className="text-sm font-medium text-slate-600">Authenticating Open Technology PLC session...</div>
+        <div className="text-sm font-medium text-slate-600">
+          Authenticating Open Technology PLC session...
+        </div>
       </div>
     );
   }
@@ -51,16 +69,21 @@ const MainContent: React.FC = () => {
   return (
     <div
       data-era={theme.era || 'cognify-bento'}
-      className="min-h-screen erp-app-container font-sans antialiased p-2 sm:p-4 lg:p-6 flex flex-col transition-colors duration-300"
+      className="min-h-screen erp-app-container bg-[#f3f4f6] font-sans antialiased flex transition-colors duration-300 print:bg-white"
     >
-      {/* Slide-over Sidebar Drawer (Accessible via Menu & preserved in DOM for RBAC navigation) */}
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      {/* Persistent Collapsible Desktop Left Sidebar + Mobile Drawer */}
+      <Sidebar
+        isOpen={sidebarOpen}
+        isCollapsed={sidebarCollapsed}
+        onClose={() => setSidebarOpen(false)}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+      />
 
-      {/* Elevated Era System App Shell */}
-      <div className="erp-shell flex-1 bg-[#f5f6f8] rounded-[28px] sm:rounded-[38px] shadow-[0_20px_60px_rgba(0,0,0,0.06)] border border-white/90 flex flex-col min-w-0 max-w-[1480px] w-full mx-auto overflow-hidden transition-all duration-300">
-        <TopNavbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
+      {/* Right Main Application Column */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen bg-[#f5f6f8] print:bg-white">
+        <TopNavbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
 
-        <main className="flex-1 px-4 sm:px-7 lg:px-9 pb-8 pt-2 w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 w-full max-w-[1440px] mx-auto min-w-0 print:p-0 print:max-w-none">
           <ProtectedRoute module={currentModule}>
             {currentModule === 'dashboard' && <ExecutiveDashboard />}
             {currentModule === 'messages' && <ChatModule />}
@@ -77,11 +100,8 @@ const MainContent: React.FC = () => {
         </main>
       </div>
 
-      {/* Global Brand & UI Appearance Studio Modal */}
-      <BrandCustomizerModal />
-
-      {/* Global User Time Spent & Logical Reward Points Studio Modal */}
-      <TimeRewardsModal />
+      {/* Global ERP Screen Time Modal */}
+      <ScreenTimeModal />
     </div>
   );
 };

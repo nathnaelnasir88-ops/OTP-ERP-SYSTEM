@@ -2,142 +2,252 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // =========================================================================
+    // HELPER FUNCTIONS (AUTH, RBAC & PAYLOAD HARDENING)
+    // =========================================================================
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid != null;
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // Default deny all unknown collections
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'nathnaelnasir88@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Super Administrator'
+        );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidBoundedString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    // Default deny all unknown paths
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Test connection doc
+    // Startup connectivity check document (read-only public probe, admin write)
     match /test/{docId} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if docId == 'connection';
+      allow write: if isAdmin();
     }
 
-    // Users collection
+    // Users collection: self-read/write without privilege escalation, or Super Administrator
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(userId);
+      allow create: if isValidId(userId) && (
+        isAdmin()
+        || (
+          isOwner(userId)
+          && request.resource.data.id == request.auth.uid
+          && (
+            request.resource.data.role == 'Employee'
+            || (isBootstrapAdmin() && request.resource.data.role == 'Super Administrator')
+          )
+        )
+      );
+      allow update: if isValidId(userId) && (
+        isAdmin()
+        || (
+          isOwner(userId)
+          && request.resource.data.role == resource.data.role
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // Clients
+    // Clients: authenticated agency staff can read; Admin creates/deletes, staff can update notes/metadata
     match /clients/{clientId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(clientId);
+      allow create: if isAdmin()
+        && isValidId(clientId)
+        && isValidBoundedString(request.resource.data.companyName, 150);
+      allow update: if isSignedIn()
+        && isValidId(clientId)
+        && isValidBoundedString(request.resource.data.companyName, 150);
+      allow delete: if isAdmin() && isValidId(clientId);
     }
 
     // CRM Leads
     match /leads/{leadId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(leadId);
+      allow create, update: if isSignedIn()
+        && isValidId(leadId)
+        && isValidBoundedString(request.resource.data.companyName, 150);
+      allow delete: if isAdmin() && isValidId(leadId);
     }
 
-    // Projects
+    // Projects & Operations Workflow
     match /projects/{projectId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(projectId);
+      allow create, update: if isSignedIn()
+        && isValidId(projectId)
+        && isValidBoundedString(request.resource.data.name, 200);
+      allow delete: if isAdmin() && isValidId(projectId);
     }
 
     // Tasks
     match /tasks/{taskId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(taskId);
+      allow create, update: if isSignedIn()
+        && isValidId(taskId)
+        && isValidBoundedString(request.resource.data.title, 200);
+      allow delete: if isSignedIn() && isValidId(taskId);
     }
 
-    // SMM Content Assets
+    // Legacy SMM Content Assets
     match /contentAssets/{contentId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(contentId);
+      allow create, update: if isSignedIn()
+        && isValidId(contentId)
+        && isValidBoundedString(request.resource.data.topic, 250);
+      allow delete: if isAdmin() && isValidId(contentId);
+    }
+
+    // Social Media Hub Items (Synced with Project & Operations)
+    match /socialHubItems/{itemId} {
+      allow read: if isSignedIn() && isValidId(itemId);
+      allow create, update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidBoundedString(request.resource.data.title, 200)
+        && request.resource.data.contentType in ['Video', 'Graphic'];
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // Social Media Hub Monthly Quotas
+    match /clientMonthlyQuotas/{clientId} {
+      allow read: if isSignedIn() && isValidId(clientId);
+      allow create, update: if isSignedIn()
+        && isValidId(clientId)
+        && request.resource.data.videosQuota is number
+        && request.resource.data.graphicsQuota is number;
+      allow delete: if isAdmin() && isValidId(clientId);
+    }
+
+    // Social Media Hub Operations Feed
+    match /socialOperationsFeed/{entryId} {
+      allow read: if isSignedIn() && isValidId(entryId);
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidBoundedString(request.resource.data.summary, 500);
+      allow update, delete: if isAdmin() && isValidId(entryId);
     }
 
     // Ad Campaigns
     match /adCampaigns/{campaignId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(campaignId);
+      allow create, update: if isSignedIn()
+        && isValidId(campaignId)
+        && isValidBoundedString(request.resource.data.name, 200);
+      allow delete: if isAdmin() && isValidId(campaignId);
     }
 
-    // Financial Transactions (Ledger)
+    // Dual-Stream Financial Transactions
     match /transactions/{transactionId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(transactionId);
+      allow create, update: if isSignedIn() && isValidId(transactionId);
+      allow delete: if false; // Immutable ledger — reversals only
     }
 
     // Invoices
     match /invoices/{invoiceId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(invoiceId);
+      allow create, update: if isSignedIn() && isValidId(invoiceId);
+      allow delete: if isAdmin() && isValidId(invoiceId);
     }
 
-    // Employees
+    // Employees Directory
     match /employees/{employeeId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(employeeId);
+      allow create, update, delete: if isAdmin() && isValidId(employeeId);
     }
 
     // Purchase Orders
     match /purchaseOrders/{poId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(poId);
+      allow create, update: if isSignedIn() && isValidId(poId);
+      allow delete: if isAdmin() && isValidId(poId);
     }
 
     // Hardware & Software Assets
     match /assets/{assetId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(assetId);
+      allow create, update: if isSignedIn() && isValidId(assetId);
+      allow delete: if isAdmin() && isValidId(assetId);
     }
 
     // Leave Requests
     match /leaveRequests/{leaveId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(leaveId);
+      allow create, update: if isSignedIn() && isValidId(leaveId);
+      allow delete: if isAdmin() && isValidId(leaveId);
     }
 
     // System Notifications
     match /notifications/{notificationId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(notificationId);
+      allow create, update: if isSignedIn() && isValidId(notificationId);
+      allow delete: if isAdmin() && isValidId(notificationId);
     }
 
-    // Settings
+    // Settings & System Config (Admin writes only)
     match /settings/{settingId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(settingId);
+      allow write: if isAdmin() && isValidId(settingId);
     }
 
-    // Audit Logs
-    match /audit_logs/{logId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
-    }
-
-    // System Config & Rewards
     match /system_config/{configId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(configId);
+      allow write: if isAdmin() && isValidId(configId);
     }
 
+    // Immutable Audit Logs (append-only for authenticated users)
+    match /audit_logs/{logId} {
+      allow read: if isSignedIn() && isValidId(logId);
+      allow create: if isSignedIn() && isValidId(logId);
+      allow update, delete: if false;
+    }
+
+    // Reward Redemptions
     match /reward_redemptions/{redemptionId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isSignedIn() && isValidId(redemptionId);
+      allow create, update: if isSignedIn() && isValidId(redemptionId);
+      allow delete: if isAdmin() && isValidId(redemptionId);
     }
 
-    // Real-Time Team Chat Channels & Messages
+    // Real-Time Team Chat Channels & Messages (strictly authenticated — no public writes)
     match /chatChannels/{channelId} {
-      allow read: if true;
-      allow write: if true;
+      allow read: if isSignedIn() && isValidId(channelId);
+      allow create, update: if isSignedIn()
+        && isValidId(channelId)
+        && isValidBoundedString(request.resource.data.name, 120);
+      allow delete: if isAdmin() && isValidId(channelId);
     }
 
     match /chatMessages/{messageId} {
-      allow read: if true;
-      allow write: if true;
+      allow read: if isSignedIn() && isValidId(messageId);
+      allow create: if isSignedIn()
+        && isValidId(messageId)
+        && isValidBoundedString(request.resource.data.content, 4000);
+      allow update: if isSignedIn() && isValidId(messageId);
+      allow delete: if isSignedIn() && isValidId(messageId) && (
+        isAdmin() || resource.data.senderId == request.auth.uid
+      );
     }
   }
 }
-

@@ -34,14 +34,14 @@ import {
   calculateProjectProgress
 } from '../../utils/calculations';
 import {
-  calculateUserRewardBreakdown,
-  formatMinutesToHoursMins,
-  REWARD_METHODS
-} from '../../utils/timeRewards';
+  calculateFocusRate,
+  formatDuration
+} from '../../utils/screenTime';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
 import { isExecutiveDashboardRole } from '../../utils/roleDashboards';
 import { RoleWorkspaceDashboard } from './dashboards/RoleWorkspaceDashboard';
+import { OperationsBottleneckRadar } from '../common/OperationsBottleneckRadar';
 
 const DASHBOARD_PREVIEW_ROLES: UserRole[] = [
   'Cinematographer',
@@ -73,7 +73,6 @@ export const ExecutiveDashboard: React.FC = () => {
     setCurrentModule,
     settings,
     currentUser,
-    rewardConfig,
     userTimeRewards,
     setIsTimeRewardsModalOpen
   } = useERP();
@@ -84,8 +83,10 @@ export const ExecutiveDashboard: React.FC = () => {
     userTimeRewards.find((r) => r.userId === activeUserId) ||
     userTimeRewards.find((r) => r.fullName.toLowerCase() === (userProfile?.fullName || currentUser.fullName).toLowerCase()) ||
     userTimeRewards[0];
-  const myRewardBreakdown = calculateUserRewardBreakdown(myTimeRecord, rewardConfig);
-  const activeMethodDef = REWARD_METHODS[rewardConfig.method] || REWARD_METHODS['hybrid-productivity'];
+  const myFocusRate = calculateFocusRate(
+    myTimeRecord?.todayActiveMinutes || 0,
+    myTimeRecord?.todayPauseMinutes || 0
+  );
 
   const [statusMode, setStatusMode] = useState<'count' | 'percent'>('count');
   const [selectedDay, setSelectedDay] = useState<string>('Wed');
@@ -206,6 +207,9 @@ export const ExecutiveDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Live Cross-Client Operations Bottleneck & QC Gate Radar */}
+      <OperationsBottleneckRadar />
 
       {/* =========================================================================
           ROW 1: THREE SIGNATURE COGNIFY KPI BENTO CARDS
@@ -604,27 +608,27 @@ export const ExecutiveDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* BOTTOM-RIGHT CARD: Productivity Trend & Time Rewards (Cognify Reference Aesthetic) */}
+        {/* BOTTOM-RIGHT CARD: ERP Screen Time */}
         <div className="bg-white rounded-[28px] p-6 shadow-[0_4px_24px_rgba(0,0,0,0.025)] flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-medium text-[#1d1d1f]">Productivity Trend</h3>
-              <p className="text-[11px] text-[#86868b]">
-                Method: {activeMethodDef.shortLabel} · <strong className="text-[#1ec94c]">{myRewardBreakdown.availablePoints.toLocaleString()} pts</strong>
+              <h3 className="text-base font-medium text-[#1d1d1f]">ERP Screen Time</h3>
+              <p className="text-[11px] text-[#545454]">
+                Focus Rate: <strong className="text-[#1d1d1f] font-mono tabular-nums">{myFocusRate}%</strong> active today
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsTimeRewardsModalOpen(true)}
-                className="px-3 py-1.5 rounded-full bg-[#1d1d1f] hover:bg-slate-800 text-[#feb913] text-[11px] font-bold transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-[#FCB713] hover:bg-[#e5a510] text-[#1d1d1f] text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer"
               >
-                ★ Rewards
+                Screen Time
               </button>
               <button
                 onClick={() => setTrendPeriod(trendPeriod === 'Daily' ? 'Monthly' : 'Daily')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f5f7] hover:bg-[#e5e7ec] text-xs font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f5f7] hover:bg-[#e5e7ec] text-xs font-medium text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
               >
                 <Calendar className="w-3.5 h-3.5 text-slate-500" />
                 <span>{trendPeriod}</span>
@@ -635,25 +639,25 @@ export const ExecutiveDashboard: React.FC = () => {
 
           {/* Inner Soft Gray Chart Box */}
           <div className="bg-[#f8f9fb] rounded-[22px] p-4 my-3 flex flex-col justify-between">
-            {/* Floating Legend Pills (Exact Cognify Active Time / Pause Time Pills) */}
-            <div className="flex items-center justify-center gap-1.5 mb-2">
+            {/* Active Time / Pause Time Readouts */}
+            <div className="flex items-center justify-center gap-2 mb-2">
               <button
                 type="button"
                 onClick={() => setIsTimeRewardsModalOpen(true)}
-                className="px-2.5 py-1 rounded-full bg-[#1d1d1f] text-white text-[11px] font-medium flex items-center gap-1.5 shadow-2xs whitespace-nowrap cursor-pointer"
-                title="Click to open Time Spent & Rewards Studio"
+                className="px-2.5 py-1 rounded-lg bg-[#1d1d1f] text-white text-[11px] font-medium font-mono tabular-nums flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                title="Open ERP Screen Time"
               >
                 <span className="w-2 h-2 rounded-full bg-[#1d7dfa]" />
-                <span>{formatMinutesToHoursMins(myTimeRecord.todayActiveMinutes)} active time</span>
+                <span>{formatDuration(myTimeRecord.todayActiveMinutes)} active</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsTimeRewardsModalOpen(true)}
-                className="px-2.5 py-1 rounded-full bg-white text-[#1d1d1f] text-[11px] font-medium flex items-center gap-1.5 shadow-2xs border border-slate-100 whitespace-nowrap cursor-pointer"
-                title="Click to open Time Spent & Rewards Studio"
+                className="px-2.5 py-1 rounded-lg bg-white text-[#1d1d1f] text-[11px] font-medium font-mono tabular-nums flex items-center gap-1.5 border border-slate-200 whitespace-nowrap cursor-pointer"
+                title="Open ERP Screen Time"
               >
                 <span className="w-2 h-2 rounded-full bg-[#f73b9b]" />
-                <span>{formatMinutesToHoursMins(myTimeRecord.todayPauseMinutes)} pause time</span>
+                <span>{formatDuration(myTimeRecord.todayPauseMinutes)} idle</span>
               </button>
             </div>
 
@@ -744,20 +748,19 @@ export const ExecutiveDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom Dual Readouts (Exact Cognify Total active time & Total pause time + Reward Points) */}
+          {/* Bottom Dual Readouts (Active Time & Idle Time) */}
           <div className="grid grid-cols-2 gap-4 pt-1">
             <div
               onClick={() => setIsTimeRewardsModalOpen(true)}
               className="cursor-pointer group"
             >
-              <div className="text-xs text-[#86868b] group-hover:text-[#1d1d1f] transition-colors">
-                Total active time
+              <div className="text-xs text-[#545454] group-hover:text-[#1d1d1f] transition-colors">
+                Weekly ERP time
               </div>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-xl sm:text-2xl font-normal tracking-tight text-[#1d1d1f]">
-                  {formatMinutesToHoursMins(myTimeRecord.totalActiveMinutes)}
+                <span className="text-xl sm:text-2xl font-mono tabular-nums font-semibold tracking-tight text-[#1d1d1f]">
+                  {formatDuration(myTimeRecord.weeklyActiveMinutes)}
                 </span>
-                <span className="text-[11px] font-semibold text-[#1ec94c]">↑ 14%</span>
               </div>
             </div>
 
@@ -765,14 +768,13 @@ export const ExecutiveDashboard: React.FC = () => {
               onClick={() => setIsTimeRewardsModalOpen(true)}
               className="cursor-pointer group"
             >
-              <div className="text-xs text-[#86868b] group-hover:text-[#1d1d1f] transition-colors">
-                Total pause time
+              <div className="text-xs text-[#545454] group-hover:text-[#1d1d1f] transition-colors">
+                Total idle time
               </div>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-xl sm:text-2xl font-normal tracking-tight text-[#1d1d1f]">
-                  {formatMinutesToHoursMins(myTimeRecord.totalPauseMinutes)}
+                <span className="text-xl sm:text-2xl font-mono tabular-nums font-semibold tracking-tight text-[#1d1d1f]">
+                  {formatDuration(myTimeRecord.totalPauseMinutes)}
                 </span>
-                <span className="text-[11px] font-semibold text-[#f73b9b]">↓ 21%</span>
               </div>
             </div>
           </div>

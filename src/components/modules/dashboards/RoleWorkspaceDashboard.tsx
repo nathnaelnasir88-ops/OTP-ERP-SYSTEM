@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Award,
   Clock,
   ExternalLink,
   Eye,
@@ -29,10 +28,7 @@ import {
   RoleDashboardSideItem
 } from '../../../utils/roleDashboards';
 import { MONTH_SHORT_LABELS } from '../../../utils/socialMediaHub';
-import {
-  calculateUserRewardBreakdown,
-  formatMinutesToHoursMins
-} from '../../../utils/timeRewards';
+import { calculateFocusRate, formatDuration } from '../../../utils/screenTime';
 
 interface RoleWorkspaceDashboardProps {
   activeRole: UserRole;
@@ -128,7 +124,6 @@ export const RoleWorkspaceDashboard: React.FC<RoleWorkspaceDashboardProps> = ({
     purchaseOrders,
     settings,
     currentUser,
-    rewardConfig,
     userTimeRewards,
     setIsTimeRewardsModalOpen,
     navigateTo
@@ -197,7 +192,10 @@ export const RoleWorkspaceDashboard: React.FC<RoleWorkspaceDashboardProps> = ({
         r.fullName.toLowerCase() === (userProfile?.fullName || currentUser.fullName).toLowerCase()
     ) ||
     userTimeRewards[0];
-  const myRewardBreakdown = calculateUserRewardBreakdown(myTimeRecord, rewardConfig);
+  const myFocusRate = calculateFocusRate(
+    myTimeRecord?.todayActiveMinutes || 0,
+    myTimeRecord?.todayPauseMinutes || 0
+  );
 
   const PersonaIcon = PERSONA_ICONS[dashboardData.personaId] || ShieldCheck;
 
@@ -423,36 +421,33 @@ export const RoleWorkspaceDashboard: React.FC<RoleWorkspaceDashboardProps> = ({
             </div>
           </div>
 
-          {/* Personal Work Time & Logical Reward Points */}
+          {/* Personal ERP Screen Time */}
           <div className="bg-white rounded-2xl border border-[#545454]/20 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-bold text-[#1d1d1f] flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-[#FCB713]" />
-                <span>My Time &amp; Reward Points</span>
+                <Clock className="w-4 h-4 text-[#FCB713]" />
+                <span>My ERP Screen Time</span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsTimeRewardsModalOpen(true)}
                 className="text-[11px] font-semibold text-[#545454] hover:text-[#1d1d1f] underline underline-offset-2 cursor-pointer"
               >
-                Rewards Store
+                Details
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                <div className="text-[10px] text-[#545454] flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  <span>Active Time</span>
-                </div>
+                <div className="text-[10px] text-[#545454]">Active Today</div>
                 <div className="text-base font-bold font-mono tabular-nums text-[#1d1d1f] mt-0.5">
-                  {formatMinutesToHoursMins(myTimeRecord?.totalActiveMinutes || 0)}
+                  {formatDuration(myTimeRecord?.todayActiveMinutes || 0)}
                 </div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#FCB713]/15 border border-[#FCB713]/40">
-                <div className="text-[10px] text-[#545454]">Available Points</div>
+                <div className="text-[10px] text-[#545454]">Focus Rate</div>
                 <div className="text-base font-bold font-mono tabular-nums text-[#1d1d1f] mt-0.5">
-                  {myRewardBreakdown.availablePoints.toLocaleString()} pts
+                  {myFocusRate}%
                 </div>
               </div>
             </div>

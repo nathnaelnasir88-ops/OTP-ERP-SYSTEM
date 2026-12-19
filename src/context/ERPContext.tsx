@@ -70,6 +70,7 @@ import {
   canRedeemReward,
   REWARD_METHODS
 } from '../utils/timeRewards';
+import { recordScreenTimeTick } from '../utils/screenTime';
 import {
   initialChatChannels,
   initialChatMessages,
@@ -99,8 +100,28 @@ import {
   initialClientMonthlyQuotas,
   publishSocialHubItemPure
 } from '../utils/socialMediaHub';
-import { db, testConnection, handleFirestoreError, OperationType } from '../services/firebase';
-import { doc, setDoc, getDoc, collection, onSnapshot, deleteDoc } from 'firebase/firestore';
+import {
+  buildClientDistributionPlan,
+  ClientDistributionResult,
+  ClientOnboardingDraft,
+  generateAutoPostingSlots,
+  resolveEffectiveModules,
+  resolveStageAssigneesFromEmployees,
+  summarizeServicePackageLabel
+} from '../utils/clientDistribution';
+import {
+  FIRST_PASS_QC_BONUS_POINTS,
+  shouldAwardFirstPassQCBonus,
+  buildMonthlyRetainerRolloverPlan,
+  scanOperationsBottlenecks,
+  formatBottleneckChatAlert,
+  OperationsBottleneckAlert
+} from '../utils/agencyAutomations';
+import { canCreateClient } from '../utils/rbac';
+import { ClientServicePackage } from '../types';
+import { auth, db, testConnection } from '../services/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { doc, setDoc, collection, onSnapshot, deleteDoc, query, limit } from 'firebase/firestore';
 import {
   calculateFinancialBalances,
   calculateReceivablesAndPayables,
@@ -137,6 +158,7 @@ interface ERPContextType {
   settings: SystemSettings;
   updateSettings: (newSettings: Partial<SystemSettings>) => void;
   isFirebaseConnected: boolean;
+  isCloudAuthenticated: boolean;
 
   // User Time Spent & Logical Reward Points Engine
   rewardConfig: RewardConfig;
@@ -190,9 +212,36 @@ interface ERPContextType {
   ) => string;
   broadcastTyping: (channelId: string, userName: string, isTyping: boolean) => void;
 
-  // Clients
+  // Clients (Strictly Super Administrator creation authority)
   clients: Client[];
   addClient: (client: Omit<Client, 'id' | 'createdAt'>) => void;
+  createClientWithDistribution: (params: {
+    clientDraft: ClientOnboardingDraft;
+    servicePackage: ClientServicePackage;
+    actorRoleOverride?: UserRole;
+    actorNameOverride?: string;
+  }) => ClientDistributionResult;
+  updateClientWithDistribution: (params: {
+    clientId: string;
+    clientDraft: ClientOnboardingDraft;
+    servicePackage: ClientServicePackage;
+    syncToERP?: boolean;
+    actorRoleOverride?: UserRole;
+    actorNameOverride?: string;
+  }) => { ok: true; client: Client; syncedSocialSlots: number; addedProjects: number } | { ok: false; error: string };
+  rolloverClientMonthlyCycle: (params: {
+    clientId: string;
+    targetYear: number;
+    targetMonthIndex: number;
+    includeInvoice?: boolean;
+    actorRoleOverride?: UserRole;
+    actorNameOverride?: string;
+  }) => ClientDistributionResult;
+  postBottleneckAlertsToChat: (channelId?: string) => {
+    postedCount: number;
+    alerts: OperationsBottleneckAlert[];
+    channelId: string;
+  };
   updateClient: (id: string, updates: Partial<Client>) => void;
   deleteClient: (id: string) => void;
   getClientById: (id: string) => Client | undefined;
@@ -375,6 +424,7 @@ const LOCAL_STORAGE_KEY = 'OTP_ERP_STATE_V1';
 
 export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
+  const [isCloudAuthenticated, setIsCloudAuthenticated] = useState<boolean>(() => Boolean(auth.currentUser));
   const [currentUser, setCurrentUser] = useState<UserProfile>(initialCurrentUser);
   const [currentModule, setCurrentModule] = useState<AppModule>('dashboard');
   const [activeSubSection, setActiveSubSection] = useState<string>('default');
@@ -640,12 +690,98 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setTheme(defaultBrandTheme);
   };
 
-  // Verify Firebase Firestore readiness on boot
+  // Verify Firebase Firestore readiness on boot & track real Firebase Auth state
   useEffect(() => {
     testConnection().then((connected) => {
       setIsFirebaseConnected(connected);
     });
+    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      setIsCloudAuthenticated(Boolean(firebaseUser));
+    });
+    return () => unsubAuth();
   }, []);
+
+  // Multi-user live Firestore sync across shared agency collections (strictly gated on Firebase Auth)
+  useEffect(() => {
+    if (!isFirebaseConnected || !isCloudAuthenticated || !auth.currentUser) return;
+
+    const mergeById = <T extends { id: string }>(prev: T[], incoming: T[]): T[] => {
+      if (incoming.length === 0) return prev;
+      const map = new Map<string, T>();
+      prev.forEach((item) => map.set(item.id, item));
+      incoming.forEach((item) => {
+        if (item && item.id) map.set(item.id, item);
+      });
+      return Array.from(map.values());
+    };
+
+    const unsubs: Array<() => void> = [];
+    const subscribeCollection = <T extends { id: string }>(
+      colName: string,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      transform?: (raw: T) => T
+    ) => {
+      try {
+        const q = query(collection(db, colName), limit(100));
+        const unsub = onSnapshot(
+          q,
+          (snap) => {
+            if (snap.empty) return;
+            const docs = snap.docs
+              .map((d) => {
+                const raw = { ...(d.data() as T), id: (d.data() as any)?.id || d.id };
+                return transform ? transform(raw) : raw;
+              });
+            setter((prev) => mergeById(prev, docs));
+          },
+          (err) => {
+            console.warn(`Firestore live listener note (${colName}):`, err.message);
+          }
+        );
+        unsubs.push(unsub);
+      } catch {
+        // graceful fallback
+      }
+    };
+
+    subscribeCollection<Client>('clients', setClients);
+    subscribeCollection<Project>('projects', setProjects, (p) => ensureProjectWorkflow(p));
+    subscribeCollection<Task>('tasks', setTasks);
+    subscribeCollection<SocialHubItem>('socialHubItems', setSocialHubItemsRaw);
+    subscribeCollection<ClientOperationsFeedEntry>('socialOperationsFeed', setSocialOperationsFeed);
+    subscribeCollection<AdCampaign>('adCampaigns', setAdCampaigns);
+    subscribeCollection<Invoice>('invoices', setInvoices);
+    subscribeCollection<Transaction>('transactions', setTransactions);
+    subscribeCollection<NotificationItem>('notifications', setNotifications);
+
+    // Client monthly quotas are keyed by clientId
+    try {
+      const qQuotas = query(collection(db, 'clientMonthlyQuotas'), limit(100));
+      const unsubQuotas = onSnapshot(
+        qQuotas,
+        (snap) => {
+          if (snap.empty) return;
+          const incoming = snap.docs.map((d) => d.data() as ClientMonthlyQuota).filter((q) => q?.clientId);
+          setClientMonthlyQuotas((prev) => {
+            const map = new Map<string, ClientMonthlyQuota>();
+            prev.forEach((q) => map.set(q.clientId, q));
+            incoming.forEach((q) => map.set(q.clientId, q));
+            return Array.from(map.values());
+          });
+        },
+        (err) => {
+          console.warn('Firestore live listener note (clientMonthlyQuotas):', err.message);
+        }
+      );
+      unsubs.push(unsubQuotas);
+    } catch {
+      // graceful fallback
+    }
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [isFirebaseConnected, isCloudAuthenticated]);
 
   // Save to persistent storage automatically
   useEffect(() => {
@@ -817,13 +953,13 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     connectWebSocket();
 
-    // 3. Firestore real-time listener when connected
+    // 3. Firestore real-time chat listener strictly gated on authenticated Firebase user
     let unsubMessages: (() => void) | null = null;
     let unsubChannels: (() => void) | null = null;
-    if (isFirebaseConnected) {
+    if (isFirebaseConnected && isCloudAuthenticated && auth.currentUser) {
       try {
         unsubMessages = onSnapshot(
-          collection(db, 'chatMessages'),
+          query(collection(db, 'chatMessages'), limit(100)),
           (snap) => {
             snap.docChanges().forEach((change) => {
               const msgData = change.doc.data() as ChatMessage;
@@ -842,7 +978,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         );
 
         unsubChannels = onSnapshot(
-          collection(db, 'chatChannels'),
+          query(collection(db, 'chatChannels'), limit(50)),
           (snap) => {
             snap.docChanges().forEach((change) => {
               const chData = change.doc.data() as ChatChannel;
@@ -870,9 +1006,14 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (unsubMessages) unsubMessages();
       if (unsubChannels) unsubChannels();
     };
-  }, [isFirebaseConnected, currentUser.id]);
+  }, [isFirebaseConnected, isCloudAuthenticated, currentUser.id]);
 
-  // Anti-Idle Active Time & Pause Time Session Tracker
+  const currentModuleRef = React.useRef<AppModule>(currentModule);
+  useEffect(() => {
+    currentModuleRef.current = currentModule;
+  }, [currentModule]);
+
+  // Anti-Idle Active Time & Per-Module ERP Screen Time Tracker
   useEffect(() => {
     let lastInteraction = Date.now();
     const markInteraction = () => {
@@ -881,6 +1022,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     window.addEventListener('mousemove', markInteraction, { passive: true });
     window.addEventListener('keydown', markInteraction, { passive: true });
     window.addEventListener('click', markInteraction, { passive: true });
+    window.addEventListener('scroll', markInteraction, { passive: true });
 
     const interval = setInterval(() => {
       let activeUserId = currentUser.id || 'usr-1';
@@ -897,25 +1039,17 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
 
       const idleThresholdMs = Math.max(1, rewardConfig.idleTimeoutMinutes) * 60 * 1000;
-      const isIdle = !isSessionActive || Date.now() - lastInteraction > idleThresholdMs;
+      const isTabHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      const isIdle = !isSessionActive || isTabHidden || Date.now() - lastInteraction > idleThresholdMs;
 
       setUserTimeRewards((prev) =>
         prev.map((rec) => {
           if (rec.userId !== activeUserId) return rec;
-          if (isIdle) {
-            return {
-              ...rec,
-              todayPauseMinutes: rec.todayPauseMinutes + 1,
-              totalPauseMinutes: rec.totalPauseMinutes + 1
-            };
-          }
-          return {
-            ...rec,
-            todayActiveMinutes: rec.todayActiveMinutes + 1,
-            weeklyActiveMinutes: rec.weeklyActiveMinutes + 1,
-            totalActiveMinutes: rec.totalActiveMinutes + 1,
-            lastActiveTimestamp: new Date().toISOString()
-          };
+          return recordScreenTimeTick(rec, {
+            isIdle,
+            activeModule: currentModuleRef.current,
+            minutesDelta: 1
+          });
         })
       );
     }, 60000);
@@ -924,6 +1058,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       window.removeEventListener('mousemove', markInteraction);
       window.removeEventListener('keydown', markInteraction);
       window.removeEventListener('click', markInteraction);
+      window.removeEventListener('scroll', markInteraction);
       clearInterval(interval);
     };
   }, [currentUser.id, isSessionActive, rewardConfig.idleTimeoutMinutes]);
@@ -953,9 +1088,9 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  // Helper method: Sync individual doc to Firestore with graceful offline handling
+  // Helper method: Sync individual doc to Firestore ONLY when Firebase Auth user is signed in
   const syncDocToFirestore = async (collectionName: string, docId: string, data: any) => {
-    if (!isFirebaseConnected) return;
+    if (!isFirebaseConnected || !auth.currentUser) return;
     try {
       const sanitized = JSON.parse(JSON.stringify(data));
       await setDoc(doc(db, collectionName, docId), sanitized, { merge: true });
@@ -1070,6 +1205,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const logWorkSession = (userId: string, activeMinutes: number, note?: string) => {
     if (activeMinutes <= 0) return;
     const targetId = userId || getActiveAuthUserId();
+    const activeMod = currentModuleRef.current;
     setUserTimeRewards((prev) => {
       const exists = prev.some((r) => r.userId === targetId);
       if (!exists) {
@@ -1080,40 +1216,40 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           department: currentUser.department || 'Marketing',
           avatarUrl: currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
           todayActiveMinutes: activeMinutes,
-          todayPauseMinutes: 10,
+          todayPauseMinutes: 0,
           weeklyActiveMinutes: activeMinutes,
           totalActiveMinutes: activeMinutes,
-          totalPauseMinutes: 10,
-          tasksCompletedCount: 2,
-          deliverablesApprovedCount: 1,
+          totalPauseMinutes: 0,
+          tasksCompletedCount: 0,
+          deliverablesApprovedCount: 0,
           streakDays: 1,
           manualBonusPoints: 0,
           redeemedPoints: 0,
           lastActiveTimestamp: new Date().toISOString(),
           dailyHistory: [
-            { date: 'Fri', activeMinutes, pauseMinutes: 10, tasksCompleted: 2, deliverablesApproved: 1, earnedPoints: Math.round((activeMinutes / 60) * rewardConfig.pointsPerActiveHour) }
-          ]
+            { date: 'Today', activeMinutes, pauseMinutes: 0, tasksCompleted: 0, deliverablesApproved: 0, earnedPoints: 0 }
+          ],
+          moduleMinutes: { [activeMod]: activeMinutes }
         };
         return [newRec, ...prev];
       }
       return prev.map((rec) => {
         if (rec.userId !== targetId) return rec;
-        const nextToday = rec.todayActiveMinutes + activeMinutes;
+        const ticked = recordScreenTimeTick(rec, {
+          isIdle: false,
+          activeModule: activeMod,
+          minutesDelta: activeMinutes
+        });
         const nextHistory = rec.dailyHistory.map((d, idx) =>
           idx === rec.dailyHistory.length - 1
             ? {
                 ...d,
-                activeMinutes: d.activeMinutes + activeMinutes,
-                earnedPoints: (d.earnedPoints || 0) + Math.round((activeMinutes / 60) * rewardConfig.pointsPerActiveHour)
+                activeMinutes: d.activeMinutes + activeMinutes
               }
             : d
         );
         return {
-          ...rec,
-          todayActiveMinutes: nextToday,
-          weeklyActiveMinutes: rec.weeklyActiveMinutes + activeMinutes,
-          totalActiveMinutes: rec.totalActiveMinutes + activeMinutes,
-          lastActiveTimestamp: new Date().toISOString(),
+          ...ticked,
           dailyHistory: nextHistory
         };
       });
@@ -1267,8 +1403,37 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
   };
 
-  // CLIENTS
+  // CLIENTS (Strictly Admin-Only Creation + ERP-Wide Deliverable Distribution)
+  const resolveEffectiveRoleAndName = (
+    roleOverride?: UserRole,
+    nameOverride?: string
+  ): { role: UserRole; name: string } => {
+    if (roleOverride) {
+      return { role: roleOverride, name: nameOverride || currentUser.fullName };
+    }
+    try {
+      const savedAuthProfile = localStorage.getItem('OTP_ERP_USER_PROFILE');
+      if (savedAuthProfile) {
+        const parsed = JSON.parse(savedAuthProfile);
+        if (parsed && parsed.role) {
+          return {
+            role: parsed.role as UserRole,
+            name: nameOverride || parsed.fullName || currentUser.fullName
+          };
+        }
+      }
+    } catch {
+      // Fallback to currentUser
+    }
+    return { role: currentUser.role, name: nameOverride || currentUser.fullName };
+  };
+
   const addClient = (data: Omit<Client, 'id' | 'createdAt'>) => {
+    const { role } = resolveEffectiveRoleAndName();
+    if (!canCreateClient(role)) {
+      console.warn('Client creation rejected: Only Super Administrator can create client accounts.');
+      return;
+    }
     const newClient: Client = {
       ...data,
       id: `cli-${Date.now()}`,
@@ -1286,6 +1451,423 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       newValue: `Contract Value: ${newClient.contractValue.toLocaleString()} ETB (${newClient.status})`,
       severity: 'normal'
     });
+  };
+
+  const createClientWithDistribution: ERPContextType['createClientWithDistribution'] = ({
+    clientDraft,
+    servicePackage,
+    actorRoleOverride,
+    actorNameOverride
+  }) => {
+    const actor = resolveEffectiveRoleAndName(actorRoleOverride, actorNameOverride);
+    const result = buildClientDistributionPlan({
+      actorRole: actor.role,
+      actorName: actor.name,
+      clientDraft,
+      servicePackage,
+      employees
+    });
+
+    if (!result.ok) {
+      return result;
+    }
+
+    const { plan } = result;
+
+    // 1. Register Client
+    setClients((prev) => [plan.client, ...prev]);
+    syncDocToFirestore('clients', plan.client.id, plan.client);
+
+    // 2. Provision Operations Projects (with sequential RBAC stages)
+    if (plan.projects.length > 0) {
+      setProjects((prev) => [...plan.projects, ...prev]);
+      plan.projects.forEach((p) => syncDocToFirestore('projects', p.id, p));
+    }
+
+    // 3. Assign Department Kickoff Tasks
+    if (plan.tasks.length > 0) {
+      setTasks((prev) => [...plan.tasks, ...prev]);
+      plan.tasks.forEach((t) => syncDocToFirestore('tasks', t.id, t));
+    }
+
+    // 4. Configure Social Media Hub Monthly Quota & Schedule Calendar Slots
+    if (plan.monthlyQuota) {
+      setClientMonthlyQuotas((prev) => {
+        const filtered = prev.filter((q) => q.clientId !== plan.monthlyQuota!.clientId);
+        return [plan.monthlyQuota!, ...filtered];
+      });
+      syncDocToFirestore('clientMonthlyQuotas', plan.monthlyQuota.clientId, plan.monthlyQuota);
+    }
+    if (plan.socialHubItems.length > 0) {
+      setSocialHubItemsRaw((prev) => [...plan.socialHubItems, ...prev]);
+      plan.socialHubItems.forEach((item) => syncDocToFirestore('socialHubItems', item.id, item));
+    }
+    if (plan.contentAssets.length > 0) {
+      setContentAssets((prev) => [...plan.contentAssets, ...prev]);
+      plan.contentAssets.forEach((a) => syncDocToFirestore('contentAssets', a.id, a));
+    }
+    if (plan.feedEntries.length > 0) {
+      setSocialOperationsFeed((prev) => [...plan.feedEntries, ...prev]);
+      plan.feedEntries.forEach((entry) => syncDocToFirestore('socialOperationsFeed', entry.id, entry));
+    }
+
+    // 5. Provision Paid Advertising Campaigns
+    if (plan.adCampaigns.length > 0) {
+      setAdCampaigns((prev) => [...plan.adCampaigns, ...prev]);
+      plan.adCampaigns.forEach((c) => syncDocToFirestore('adCampaigns', c.id, c));
+    }
+
+    // 6. Auto-Issue Retainer / Kickoff Invoice into Finance Receivables
+    if (plan.invoice) {
+      setInvoices((prev) => [plan.invoice!, ...prev]);
+      syncDocToFirestore('invoices', plan.invoice.id, plan.invoice);
+    }
+
+    // 7. Broadcast Notifications & Enterprise Audit Trail
+    if (plan.notifications.length > 0) {
+      setNotifications((prev) => [...plan.notifications, ...prev]);
+      plan.notifications.forEach((n) => syncDocToFirestore('notifications', n.id, n));
+    }
+
+    recordAuditLog({
+      domain: 'crm',
+      action: 'CREATE',
+      entityType: 'Client',
+      entityId: plan.client.clientId,
+      summary: `Onboarded "${plan.client.companyName}" & distributed ${plan.projects.length} projects, ${plan.socialHubItems.length} SMM slots, ${plan.adCampaigns.length} ad campaigns, and ${plan.tasks.length} tasks`,
+      previousValue: 'New Client Onboarding',
+      newValue: `${plan.client.serviceType} · ${plan.client.contractValue.toLocaleString()} ETB`,
+      severity: 'elevated'
+    });
+
+    return result;
+  };
+
+  const rolloverClientMonthlyCycle: ERPContextType['rolloverClientMonthlyCycle'] = ({
+    clientId,
+    targetYear,
+    targetMonthIndex,
+    includeInvoice = true,
+    actorRoleOverride,
+    actorNameOverride
+  }) => {
+    const client = clients.find((c) => c.id === clientId);
+    if (!client) {
+      return { ok: false, error: 'Client record not found.' };
+    }
+    const actor = resolveEffectiveRoleAndName(actorRoleOverride, actorNameOverride);
+    const existingQuota = clientMonthlyQuotas.find((q) => q.clientId === client.id);
+
+    const result = buildMonthlyRetainerRolloverPlan({
+      client,
+      existingQuota,
+      actorRole: actor.role,
+      actorName: actor.name,
+      employees,
+      targetYear,
+      targetMonthIndex,
+      includeInvoice
+    });
+
+    if (!result.ok) return result;
+    const { plan } = result;
+
+    if (plan.projects.length > 0) {
+      setProjects((prev) => [...plan.projects, ...prev]);
+      plan.projects.forEach((p) => syncDocToFirestore('projects', p.id, p));
+    }
+    if (plan.tasks.length > 0) {
+      setTasks((prev) => [...plan.tasks, ...prev]);
+      plan.tasks.forEach((t) => syncDocToFirestore('tasks', t.id, t));
+    }
+    if (plan.monthlyQuota) {
+      setClientMonthlyQuotas((prev) => {
+        const filtered = prev.filter((q) => q.clientId !== plan.monthlyQuota!.clientId);
+        return [plan.monthlyQuota!, ...filtered];
+      });
+      syncDocToFirestore('clientMonthlyQuotas', plan.monthlyQuota.clientId, plan.monthlyQuota);
+    }
+    if (plan.socialHubItems.length > 0) {
+      setSocialHubItemsRaw((prev) => [...plan.socialHubItems, ...prev]);
+      plan.socialHubItems.forEach((item) => syncDocToFirestore('socialHubItems', item.id, item));
+    }
+    if (plan.contentAssets.length > 0) {
+      setContentAssets((prev) => [...plan.contentAssets, ...prev]);
+      plan.contentAssets.forEach((a) => syncDocToFirestore('contentAssets', a.id, a));
+    }
+    if (plan.adCampaigns.length > 0) {
+      setAdCampaigns((prev) => [...plan.adCampaigns, ...prev]);
+      plan.adCampaigns.forEach((c) => syncDocToFirestore('adCampaigns', c.id, c));
+    }
+    if (plan.invoice) {
+      setInvoices((prev) => [plan.invoice!, ...prev]);
+      syncDocToFirestore('invoices', plan.invoice.id, plan.invoice);
+    }
+    if (plan.feedEntries.length > 0) {
+      setSocialOperationsFeed((prev) => [...plan.feedEntries, ...prev]);
+      plan.feedEntries.forEach((entry) => syncDocToFirestore('socialOperationsFeed', entry.id, entry));
+    }
+    if (plan.notifications.length > 0) {
+      setNotifications((prev) => [...plan.notifications, ...prev]);
+      plan.notifications.forEach((n) => syncDocToFirestore('notifications', n.id, n));
+    }
+
+    recordAuditLog({
+      domain: 'crm',
+      action: 'CREATE',
+      entityType: 'RetainerRollover',
+      entityId: client.clientId,
+      summary: `Rolled over "${client.companyName}" monthly retainer (${plan.projects.length} projects, ${plan.socialHubItems.length} SMM slots${plan.invoice ? ', 1 invoice' : ''})`,
+      previousValue: 'Prior Billing Cycle',
+      newValue: `${targetYear}-${String(targetMonthIndex + 1).padStart(2, '0')} Cycle Provisioned`,
+      severity: 'elevated'
+    });
+
+    return result;
+  };
+
+  const updateClientWithDistribution: ERPContextType['updateClientWithDistribution'] = ({
+    clientId,
+    clientDraft,
+    servicePackage,
+    syncToERP = true,
+    actorRoleOverride,
+    actorNameOverride
+  }) => {
+    const actor = resolveEffectiveRoleAndName(actorRoleOverride, actorNameOverride);
+    if (!canCreateClient(actor.role)) {
+      return {
+        ok: false,
+        error: 'Access denied: Only Super Administrator can edit client packages and ERP distribution.'
+      };
+    }
+
+    const existing = clients.find((c) => c.id === clientId);
+    if (!existing) {
+      return { ok: false, error: 'Client record not found.' };
+    }
+
+    const companyName = clientDraft.companyName.trim();
+    if (!companyName) {
+      return { ok: false, error: 'Client company name is required.' };
+    }
+
+    const contractValue = Math.max(0, Number(clientDraft.contractValue) || 0);
+    const effectiveModules = resolveEffectiveModules(servicePackage);
+    const now = new Date();
+    const stamp = now.getTime();
+    const todayISO = now.toISOString().split('T')[0];
+
+    let syncedSocialSlots = 0;
+    let addedProjects = 0;
+
+    // 1. Update Client profile & package (preserving exact manually entered General Accepted Price)
+    const updatedClient: Client = {
+      ...existing,
+      companyName,
+      logoUrl:
+        clientDraft.logoUrl !== undefined
+          ? clientDraft.logoUrl.trim() || undefined
+          : existing.logoUrl,
+      contactPerson: clientDraft.contactPerson.trim() || existing.contactPerson,
+      phone: clientDraft.phone.trim(),
+      email: clientDraft.email.trim(),
+      industry: clientDraft.industry.trim() || existing.industry,
+      address: clientDraft.address.trim() || existing.address,
+      assignedAccountManagerId: clientDraft.assignedAccountManagerId || existing.assignedAccountManagerId,
+      contractValue,
+      serviceType: clientDraft.serviceType?.trim() || summarizeServicePackageLabel(servicePackage),
+      status: clientDraft.status || existing.status,
+      notes: clientDraft.notes !== undefined ? clientDraft.notes.trim() : existing.notes,
+      servicePackage
+    };
+
+    setClients((prev) => prev.map((c) => (c.id === clientId ? updatedClient : c)));
+    syncDocToFirestore('clients', clientId, updatedClient);
+
+    // 2. Sync Monthly Quotas & Posting Schedule if requested
+    if (syncToERP) {
+      const useCustomSlots =
+        servicePackage.distributionMode === 'manual' &&
+        Array.isArray(servicePackage.postingSchedule?.customSlots) &&
+        (servicePackage.postingSchedule?.customSlots?.length ?? 0) > 0;
+
+      const resolvedSlots = effectiveModules.smm
+        ? useCustomSlots
+          ? servicePackage.postingSchedule!.customSlots!.map((s, idx) => ({
+              id: s.id || `slot-${stamp}-${idx + 1}`,
+              title: s.title?.trim() || `${companyName} ${s.contentType} #${idx + 1}`,
+              contentType: s.contentType === 'Video' ? ('Video' as const) : ('Graphic' as const),
+              platform: s.platform || servicePackage.smmPlatforms[0] || 'Instagram',
+              scheduledDate: s.scheduledDate || servicePackage.startDate || todayISO,
+              scheduledTime: s.scheduledTime?.trim() || servicePackage.postingSchedule?.defaultTime || '10:00 AM'
+            }))
+          : generateAutoPostingSlots({
+              companyName,
+              videosPerMonth: servicePackage.videosPerMonth,
+              graphicsPerMonth: servicePackage.graphicsPerMonth,
+              smmPlatforms: servicePackage.smmPlatforms,
+              startDate: servicePackage.startDate || todayISO,
+              daysOfWeek: servicePackage.postingSchedule?.daysOfWeek,
+              defaultTime: servicePackage.postingSchedule?.defaultTime,
+              seedPrefix: `slot-${stamp}`
+            })
+        : [];
+
+      // Update monthly quota cleanly
+      if (effectiveModules.smm && (servicePackage.smmEnabled || servicePackage.videosPerMonth > 0 || servicePackage.graphicsPerMonth > 0 || resolvedSlots.length > 0)) {
+        const nextQuota: ClientMonthlyQuota = {
+          clientId,
+          videosQuota: useCustomSlots
+            ? Math.max(servicePackage.videosPerMonth, resolvedSlots.filter((s) => s.contentType === 'Video').length)
+            : servicePackage.videosPerMonth,
+          graphicsQuota: useCustomSlots
+            ? Math.max(servicePackage.graphicsPerMonth, resolvedSlots.filter((s) => s.contentType === 'Graphic').length)
+            : servicePackage.graphicsPerMonth
+        };
+        setClientMonthlyQuotas((prev) => {
+          const rest = prev.filter((q) => q.clientId !== clientId);
+          return [nextQuota, ...rest];
+        });
+        syncDocToFirestore('clientMonthlyQuotas', clientId, nextQuota);
+      }
+
+      // Ensure any newly enabled service line has an Operations Project if projects module is enabled
+      const clientProjects = projects.filter((p) => p.clientId === clientId);
+      const assignees = resolveStageAssigneesFromEmployees(employees);
+      const newlyCreatedProjects: Project[] = [];
+
+      if (effectiveModules.projects) {
+        const neededLines: Array<{ line: ServiceLine; name: string; deliverables: string }> = [];
+        if (servicePackage.videosPerMonth > 0 && !clientProjects.some((p) => p.serviceLine === 'Video Production')) {
+          neededLines.push({
+            line: 'Video Production',
+            name: `${companyName} — Monthly Video Production (${servicePackage.videosPerMonth} Videos)`,
+            deliverables: `${servicePackage.videosPerMonth} videos/month across ${servicePackage.smmPlatforms.join(', ')}`
+          });
+        }
+        if (servicePackage.graphicsPerMonth > 0 && !clientProjects.some((p) => p.serviceLine === 'Graphics')) {
+          neededLines.push({
+            line: 'Graphics',
+            name: `${companyName} — Monthly Graphics & Visuals (${servicePackage.graphicsPerMonth} Designs)`,
+            deliverables: `${servicePackage.graphicsPerMonth} graphic assets/month across ${servicePackage.smmPlatforms.join(', ')}`
+          });
+        }
+        if (servicePackage.websitesCount > 0 && !clientProjects.some((p) => p.serviceLine === 'Website Development')) {
+          neededLines.push({
+            line: 'Website Development',
+            name: `${companyName} — Corporate Website Development`,
+            deliverables: 'Sitemap, UX wireframes, responsive full-stack build, SEO & QA launch'
+          });
+        }
+        if (servicePackage.brandingPackagesCount > 0 && !clientProjects.some((p) => p.serviceLine === 'Branding')) {
+          neededLines.push({
+            line: 'Branding',
+            name: `${companyName} — Brand Identity & Guidelines`,
+            deliverables: 'Brand discovery, positioning, visual identity system, logo suite & brand book'
+          });
+        }
+        if (servicePackage.adsCampaignsCount > 0 && !clientProjects.some((p) => p.serviceLine === 'Ads Management')) {
+          neededLines.push({
+            line: 'Ads Management',
+            name: `${companyName} — Paid Ads Management (${servicePackage.adsCampaignsCount} Campaigns)`,
+            deliverables: `${servicePackage.adsCampaignsCount} campaigns across ${servicePackage.adPlatforms.join(', ')}`
+          });
+        }
+
+        neededLines.forEach((spec, idx) => {
+          const projId = `proj-edit-${stamp}-${idx + 1}`;
+          const stages = createWorkflowStagesForServiceLine(
+            spec.line,
+            projId,
+            servicePackage.startDate || todayISO,
+            assignees
+          );
+          newlyCreatedProjects.push({
+            id: projId,
+            projectId: `PRJ-${String(now.getFullYear()).slice(-2)}-${String((stamp % 900) + idx + 20).slice(-3)}`,
+            name: spec.name,
+            clientId,
+            projectManagerId: updatedClient.assignedAccountManagerId || 'emp-1',
+            budget: 0,
+            spent: 0,
+            startDate: servicePackage.startDate || todayISO,
+            endDate: new Date(now.getTime() + 30 * 86400000).toISOString().split('T')[0],
+            priority: 'High',
+            status: 'Active',
+            progressPercentage: 0,
+            deliverables: spec.deliverables,
+            serviceLine: spec.line,
+            workflowStages: stages,
+            createdAt: todayISO
+          });
+        });
+
+        if (newlyCreatedProjects.length > 0) {
+          addedProjects = newlyCreatedProjects.length;
+          setProjects((prev) => [...newlyCreatedProjects, ...prev]);
+          newlyCreatedProjects.forEach((p) => syncDocToFirestore('projects', p.id, p));
+        }
+      }
+
+      // Sync unposted Social Media Hub slots for the target month while keeping already-published posts intact
+      if (effectiveModules.smm && resolvedSlots.length > 0) {
+        const allClientProjects = [...newlyCreatedProjects, ...clientProjects];
+        const videoProjId = allClientProjects.find((p) => p.serviceLine === 'Video Production')?.id;
+        const graphicsProjId = allClientProjects.find((p) => p.serviceLine === 'Graphics')?.id;
+        const targetMonthPrefix = (servicePackage.startDate || todayISO).slice(0, 7);
+
+        const nextItems: SocialHubItem[] = resolvedSlots.map((slot, idx) => ({
+          id: `sh-upd-${stamp}-${idx + 1}`,
+          clientId,
+          linkedProjectId: slot.contentType === 'Video' ? videoProjId : graphicsProjId,
+          title: slot.title,
+          contentType: slot.contentType,
+          platform: slot.platform,
+          scheduledDate: slot.scheduledDate,
+          scheduledTime: slot.scheduledTime,
+          status: 'Pre-Production',
+          captionBrief: `Updated schedule (${servicePackage.distributionMode === 'manual' ? 'Manual' : 'Auto'} ERP mode) for ${companyName}.`,
+          handoffNotes: [
+            {
+              id: `hn-upd-${stamp}-${idx + 1}`,
+              stage: 'Pre-Production',
+              roleLabel: 'Super Administrator (Client Edit)',
+              actorName: actor.name,
+              note: `Posting schedule updated for ${companyName}.`,
+              timestamp: now.toISOString()
+            }
+          ]
+        }));
+
+        syncedSocialSlots = nextItems.length;
+        setSocialHubItemsRaw((prev) => {
+          const kept = prev.filter((item) => {
+            if (item.clientId !== clientId) return true;
+            // Always preserve published posts or items outside the edited month
+            if (item.status === 'Posted Successfully') return true;
+            return !item.scheduledDate.startsWith(targetMonthPrefix);
+          });
+          return [...nextItems, ...kept];
+        });
+        nextItems.forEach((item) => syncDocToFirestore('socialHubItems', item.id, item));
+      }
+    }
+
+    recordAuditLog({
+      domain: 'crm',
+      action: 'UPDATE',
+      entityType: 'Client',
+      entityId: updatedClient.clientId,
+      summary: `Updated "${updatedClient.companyName}" (Accepted Price: ${contractValue.toLocaleString()} ETB/mo · ${
+        servicePackage.distributionMode === 'manual' ? 'Manual' : 'Auto'
+      } ERP mode${syncToERP ? ` · ${syncedSocialSlots} slots synced` : ''})`,
+      previousValue: `${existing.contractValue.toLocaleString()} ETB`,
+      newValue: `${contractValue.toLocaleString()} ETB`,
+      severity: 'normal'
+    });
+
+    return { ok: true, client: updatedClient, syncedSocialSlots, addedProjects };
   };
 
   const updateClient = (id: string, updates: Partial<Client>) => {
@@ -1353,6 +1935,20 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
 
     if (!targetClient) {
+      const { role } = resolveEffectiveRoleAndName();
+      if (!canCreateClient(role)) {
+        const deniedNotif: NotificationItem = {
+          id: `notif-${Date.now()}`,
+          title: 'Admin Approval Needed for New Client',
+          message: `Only Super Administrator can register "${lead.companyName}" as a new client account and distribute deliverables.`,
+          type: 'Approval',
+          isRead: false,
+          timestamp: 'Just now',
+          linkModule: 'crm'
+        };
+        setNotifications((prev) => [deniedNotif, ...prev]);
+        return;
+      }
       targetClient = {
         id: `cli-${Date.now()}`,
         clientId: `CLI-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1579,8 +2175,14 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   ): WorkflowMutationResult => {
     const target = projects.find((p) => p.id === projectId);
     if (!target) return { ok: false, error: 'Project not found.' };
+    const normalizedTarget = ensureProjectWorkflow(target);
+    const preApprovalStage = normalizedTarget.workflowStages?.find((s) => s.id === stageId);
+    const qualifiesForFirstPassBonus = Boolean(
+      preApprovalStage && shouldAwardFirstPassQCBonus(preApprovalStage)
+    );
+
     const result = approveStageQCWorkflow(
-      ensureProjectWorkflow(target),
+      normalizedTarget,
       stageId,
       qcNote,
       getActiveWorkflowActor(actorOverride),
@@ -1590,7 +2192,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setProjects((prev) => prev.map((p) => (p.id === projectId ? result.project! : p)));
       syncDocToFirestore('projects', projectId, result.project);
 
-      // Reward deliverable approval point
+      // Track deliverable approval count on approver's session record
       const activeId = getActiveAuthUserId();
       setUserTimeRewards((prev) =>
         prev.map((r) =>
@@ -1612,6 +2214,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           linkModule: 'projects'
         };
         setNotifications((prev) => [notif, ...prev]);
+        syncDocToFirestore('notifications', notif.id, notif);
 
         recordAuditLog({
           domain: 'projects',
@@ -1983,6 +2586,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     setSocialHubItemsRaw((prev) => [newItem, ...prev]);
+    syncDocToFirestore('socialHubItems', newItem.id, newItem);
 
     const feedEntry: ClientOperationsFeedEntry = {
       id: `feed-sched-${Date.now()}`,
@@ -1996,6 +2600,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       timestamp: ts
     };
     setSocialOperationsFeed((prev) => [feedEntry, ...prev]);
+    syncDocToFirestore('socialOperationsFeed', feedEntry.id, feedEntry);
     return newItem;
   };
 
@@ -2048,8 +2653,10 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     setSocialHubItemsRaw((prev) => prev.map((i) => (i.id === itemId ? result.item! : i)));
+    syncDocToFirestore('socialHubItems', itemId, result.item);
     if (result.feedEntry) {
       setSocialOperationsFeed((prev) => [result.feedEntry!, ...prev]);
+      syncDocToFirestore('socialOperationsFeed', result.feedEntry.id, result.feedEntry);
     }
 
     // If linked to an Operations project and reached Posted Successfully, sync Project stage
@@ -2078,8 +2685,10 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     setSocialHubItemsRaw((prev) => prev.map((i) => (i.id === itemId ? result.item! : i)));
+    syncDocToFirestore('socialHubItems', itemId, result.item);
     if (result.feedEntry) {
       setSocialOperationsFeed((prev) => [result.feedEntry!, ...prev]);
+      syncDocToFirestore('socialOperationsFeed', result.feedEntry.id, result.feedEntry);
     }
 
     // Bidirectional sync to Project & Operations if linked
@@ -2104,15 +2713,15 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     videosQuota: number,
     graphicsQuota: number
   ) => {
+    const updatedQuota: ClientMonthlyQuota = { clientId, videosQuota, graphicsQuota };
     setClientMonthlyQuotas((prev) => {
       const exists = prev.some((q) => q.clientId === clientId);
       if (exists) {
-        return prev.map((q) =>
-          q.clientId === clientId ? { ...q, videosQuota, graphicsQuota } : q
-        );
+        return prev.map((q) => (q.clientId === clientId ? updatedQuota : q));
       }
-      return [...prev, { clientId, videosQuota, graphicsQuota }];
+      return [...prev, updatedQuota];
     });
+    syncDocToFirestore('clientMonthlyQuotas', clientId, updatedQuota);
   };
 
   // AD CAMPAIGNS
@@ -2665,9 +3274,31 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const deleteChatMessage = (messageId: string) => {
     setChatMessages((prev) => prev.filter((m) => m.id !== messageId));
     emitRealtimeChatEvent('message:delete', { id: messageId });
-    if (isFirebaseConnected) {
+    if (isFirebaseConnected && auth.currentUser) {
       deleteDoc(doc(db, 'chatMessages', messageId)).catch(() => {});
     }
+  };
+
+  const postBottleneckAlertsToChat: ERPContextType['postBottleneckAlertsToChat'] = (
+    channelId = 'ch-general'
+  ) => {
+    const alerts = scanOperationsBottlenecks({ projects, clients });
+    const content = formatBottleneckChatAlert(alerts);
+    const targetChannelId = chatChannels.some((c) => c.id === channelId)
+      ? channelId
+      : chatChannels[0]?.id || 'ch-general';
+
+    sendChatMessage({
+      channelId: targetChannelId,
+      content,
+      priority: alerts.length > 0 ? 'Urgent' : 'Normal'
+    });
+
+    return {
+      postedCount: alerts.length,
+      alerts,
+      channelId: targetChannelId
+    };
   };
 
   const createChatChannel = (
@@ -2838,6 +3469,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         settings,
         updateSettings,
         isFirebaseConnected,
+        isCloudAuthenticated,
         rewardConfig,
         updateRewardConfig,
         userTimeRewards,
@@ -2868,6 +3500,10 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         broadcastTyping,
         clients,
         addClient,
+        createClientWithDistribution,
+        updateClientWithDistribution,
+        rolloverClientMonthlyCycle,
+        postBottleneckAlertsToChat,
         updateClient,
         deleteClient,
         getClientById,

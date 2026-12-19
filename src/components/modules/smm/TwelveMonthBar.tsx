@@ -1,7 +1,8 @@
 import React from 'react';
-import { Building2, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Client } from '../../../types';
 import { MonthSummaryMetric } from '../../../utils/socialMediaHub';
+import { ClientLogoBadge } from '../../common/ClientLogoBadge';
 
 interface TwelveMonthBarProps {
   clients: Client[];
@@ -50,8 +51,12 @@ export const TwelveMonthBar: React.FC<TwelveMonthBarProps> = ({
           <div className="hidden sm:block h-8 w-px bg-slate-200 mx-1" />
 
           {/* Client Switcher */}
-          <div className="flex items-center gap-2 min-w-0">
-            <Building2 className="w-4 h-4 text-[#545454] shrink-0" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ClientLogoBadge
+              name={activeClient?.companyName || 'Client'}
+              logoUrl={activeClient?.logoUrl}
+              size="sm"
+            />
             <label htmlFor="smh-client-switcher" className="sr-only">
               Select Client
             </label>
