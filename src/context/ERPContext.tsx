@@ -32,7 +32,10 @@ import {
   ChatAttachmentLink,
   Department,
   ServiceLine,
-  OperationRoleCode
+  OperationRoleCode,
+  SocialHubItem,
+  ClientMonthlyQuota,
+  ClientOperationsFeedEntry
 } from '../types';
 import {
   applyEraToDocument,
@@ -87,6 +90,15 @@ import {
   WorkflowActor,
   WorkflowMutationResult
 } from '../utils/operationsWorkflow';
+import {
+  advanceSocialHubItemPure,
+  createInitialSocialHubItems,
+  createInitialSocialOperationsFeed,
+  deriveSocialStatusFromProject,
+  getStageIndex,
+  initialClientMonthlyQuotas,
+  publishSocialHubItemPure
+} from '../utils/socialMediaHub';
 import { db, testConnection, handleFirestoreError, OperationType } from '../services/firebase';
 import { doc, setDoc, getDoc, collection, onSnapshot, deleteDoc } from 'firebase/firestore';
 import {
@@ -262,6 +274,22 @@ interface ERPContextType {
   deleteContentAsset: (id: string) => void;
   getContentAssetsByClient: (clientId: string) => ContentAsset[];
   getContentAssetsByStatus: (status: SMMProductionStatus) => ContentAsset[];
+
+  // Social Media Hub (Integrated with Project & Operations)
+  socialHubItems: SocialHubItem[];
+  clientMonthlyQuotas: ClientMonthlyQuota[];
+  socialOperationsFeed: ClientOperationsFeedEntry[];
+  scheduleSocialHubItem: (item: Omit<SocialHubItem, 'id' | 'handoffNotes'> & { initialNote?: string }) => SocialHubItem;
+  advanceSocialHubItemStage: (
+    itemId: string,
+    customNote?: string,
+    actorName?: string
+  ) => { ok: boolean; error?: string };
+  publishSocialHubItem: (
+    itemId: string,
+    payload: { livePostUrl: string; confirmationNote: string; actorName?: string }
+  ) => { ok: boolean; error?: string };
+  updateClientMonthlyQuota: (clientId: string, videosQuota: number, graphicsQuota: number) => void;
 
   // Advertising & Campaigns
   adCampaigns: AdCampaign[];
@@ -493,6 +521,72 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [typingUsers, setTypingUsers] = useState<Record<string, string[]>>({});
   const wsRef = React.useRef<WebSocket | null>(null);
   const broadcastChannelRef = React.useRef<BroadcastChannel | null>(null);
+
+  // Social Media Hub State (Synced with Project & Operations)
+  const [socialHubItemsRaw, setSocialHubItemsRaw] = useState<SocialHubItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_social_hub_items`);
+      return saved ? JSON.parse(saved) : createInitialSocialHubItems();
+    } catch {
+      return createInitialSocialHubItems();
+    }
+  });
+
+  const [clientMonthlyQuotas, setClientMonthlyQuotas] = useState<ClientMonthlyQuota[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_social_hub_quotas`);
+      return saved ? JSON.parse(saved) : initialClientMonthlyQuotas;
+    } catch {
+      return initialClientMonthlyQuotas;
+    }
+  });
+
+  const [socialOperationsFeed, setSocialOperationsFeed] = useState<ClientOperationsFeedEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_social_hub_feed`);
+      return saved ? JSON.parse(saved) : createInitialSocialOperationsFeed();
+    } catch {
+      return createInitialSocialOperationsFeed();
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${LOCAL_STORAGE_KEY}_social_hub_items`, JSON.stringify(socialHubItemsRaw));
+      localStorage.setItem(`${LOCAL_STORAGE_KEY}_social_hub_quotas`, JSON.stringify(clientMonthlyQuotas));
+      localStorage.setItem(`${LOCAL_STORAGE_KEY}_social_hub_feed`, JSON.stringify(socialOperationsFeed));
+    } catch (e) {
+      console.warn('Failed to persist Social Media Hub state:', e);
+    }
+  }, [socialHubItemsRaw, clientMonthlyQuotas, socialOperationsFeed]);
+
+  // Live-derived Social Media Hub items automatically reflecting any Project & Operations updates
+  const socialHubItems = useMemo<SocialHubItem[]>(() => {
+    return socialHubItemsRaw.map((item) => {
+      if (!item.linkedProjectId) return item;
+      const linkedProj = projects.find((p) => p.id === item.linkedProjectId);
+      if (!linkedProj) return item;
+      const derived = deriveSocialStatusFromProject(linkedProj);
+      const itemIdx = getStageIndex(item.contentType, item.status);
+      const derivedIdx = getStageIndex(item.contentType, derived.status);
+      if (derivedIdx > itemIdx) {
+        const existingIds = new Set(item.handoffNotes.map((n) => n.id));
+        const mergedNotes = [
+          ...item.handoffNotes,
+          ...derived.handoffNotes.filter((n) => !existingIds.has(n.id))
+        ];
+        return {
+          ...item,
+          status: derived.status,
+          handoffNotes: mergedNotes,
+          livePostUrl: derived.livePostUrl || item.livePostUrl,
+          postedAt: derived.postedAt || item.postedAt,
+          postedBy: derived.postedBy || item.postedBy
+        };
+      }
+      return item;
+    });
+  }, [socialHubItemsRaw, projects]);
 
   // Appearance & Brand Studio State
   const [theme, setTheme] = useState<BrandThemeConfig>(() => {
@@ -1845,6 +1939,182 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const getContentAssetsByStatus = (status: SMMProductionStatus) =>
     contentAssets.filter((a) => a.productionStatus === status);
 
+  // SOCIAL MEDIA HUB (EVENT-DRIVEN OPERATIONS SYNC)
+  const scheduleSocialHubItem = (
+    input: Omit<SocialHubItem, 'id' | 'handoffNotes'> & { initialNote?: string }
+  ): SocialHubItem => {
+    const ts = new Date().toISOString().replace('T', ' ').slice(0, 16);
+    const linkedProj = input.linkedProjectId
+      ? projects.find((p) => p.id === input.linkedProjectId)
+      : undefined;
+    const derived = linkedProj ? deriveSocialStatusFromProject(linkedProj) : null;
+
+    const initialStatus = derived ? derived.status : input.status;
+    const initialNotes = derived
+      ? derived.handoffNotes
+      : [
+          {
+            id: `hn-init-${Date.now()}`,
+            stage: initialStatus,
+            roleLabel: 'Content Dev (ROL-02)',
+            actorName: currentUser.fullName || 'Agency Coordinator',
+            note:
+              input.initialNote?.trim() ||
+              `Scheduled ${input.contentType} slot for ${input.scheduledDate} at ${input.scheduledTime} (${input.platform}).`,
+            timestamp: ts
+          }
+        ];
+
+    const newItem: SocialHubItem = {
+      id: `sh-${Date.now()}`,
+      clientId: input.clientId,
+      linkedProjectId: input.linkedProjectId,
+      title: input.title,
+      contentType: input.contentType,
+      platform: input.platform,
+      scheduledDate: input.scheduledDate,
+      scheduledTime: input.scheduledTime,
+      status: initialStatus,
+      handoffNotes: initialNotes,
+      livePostUrl: derived?.livePostUrl || input.livePostUrl,
+      postedAt: derived?.postedAt || input.postedAt,
+      postedBy: derived?.postedBy || input.postedBy,
+      captionBrief: input.captionBrief
+    };
+
+    setSocialHubItemsRaw((prev) => [newItem, ...prev]);
+
+    const feedEntry: ClientOperationsFeedEntry = {
+      id: `feed-sched-${Date.now()}`,
+      clientId: newItem.clientId,
+      itemId: newItem.id,
+      itemTitle: newItem.title,
+      contentType: newItem.contentType,
+      eventCode: 'EVT_SOCIAL_SLOT_SCHEDULED',
+      summary: `Scheduled "${newItem.title}" (${newItem.contentType}) on ${newItem.scheduledDate} at ${newItem.scheduledTime} for ${newItem.platform}.`,
+      actorName: currentUser.fullName || 'Agency Team',
+      timestamp: ts
+    };
+    setSocialOperationsFeed((prev) => [feedEntry, ...prev]);
+    return newItem;
+  };
+
+  const syncLinkedProjectForSocialStatus = (
+    item: SocialHubItem,
+    liveUrl?: string,
+    note?: string
+  ) => {
+    if (!item.linkedProjectId) return;
+    const targetProject = projects.find((p) => p.id === item.linkedProjectId);
+    if (!targetProject) return;
+    const normalized = ensureProjectWorkflow(targetProject);
+    const stages = normalized.workflowStages || [];
+    const socialStage = stages.find((s) => s.isSocialPublishingStage);
+    if (
+      item.status === 'Posted Successfully' &&
+      socialStage &&
+      socialStage.status !== 'Published' &&
+      socialStage.status !== 'Delivered'
+    ) {
+      confirmProjectStagePublished(
+        normalized.id,
+        socialStage.id,
+        {
+          platform: item.platform,
+          livePostUrl: liveUrl || item.livePostUrl || `https://${item.platform.toLowerCase()}.com/${item.id}`,
+          publishTime: item.postedAt || new Date().toISOString().replace('T', ' ').slice(0, 16),
+          extraNote: note || item.publishConfirmationNote
+        },
+        {
+          name: item.postedBy || currentUser.fullName || 'Liya Mekonnen',
+          role: 'Social Media Manager',
+          employeeId: currentUser.id
+        }
+      );
+    }
+  };
+
+  const advanceSocialHubItemStage = (
+    itemId: string,
+    customNote?: string,
+    actorName?: string
+  ): { ok: boolean; error?: string } => {
+    const target = socialHubItems.find((i) => i.id === itemId);
+    if (!target) return { ok: false, error: 'Scheduled post not found.' };
+
+    const result = advanceSocialHubItemPure(target, { customNote, actorName });
+    if (!result.ok || !result.item) {
+      return { ok: false, error: result.error };
+    }
+
+    setSocialHubItemsRaw((prev) => prev.map((i) => (i.id === itemId ? result.item! : i)));
+    if (result.feedEntry) {
+      setSocialOperationsFeed((prev) => [result.feedEntry!, ...prev]);
+    }
+
+    // If linked to an Operations project and reached Posted Successfully, sync Project stage
+    if (result.item.status === 'Posted Successfully') {
+      syncLinkedProjectForSocialStatus(result.item);
+    }
+
+    return { ok: true };
+  };
+
+  const publishSocialHubItem = (
+    itemId: string,
+    payload: { livePostUrl: string; confirmationNote: string; actorName?: string }
+  ): { ok: boolean; error?: string } => {
+    const target = socialHubItems.find((i) => i.id === itemId);
+    if (!target) return { ok: false, error: 'Scheduled post not found.' };
+
+    const result = publishSocialHubItemPure(target, {
+      livePostUrl: payload.livePostUrl,
+      confirmationNote: payload.confirmationNote,
+      actorName: payload.actorName || currentUser.fullName || 'Liya Mekonnen'
+    });
+
+    if (!result.ok || !result.item) {
+      return { ok: false, error: result.error };
+    }
+
+    setSocialHubItemsRaw((prev) => prev.map((i) => (i.id === itemId ? result.item! : i)));
+    if (result.feedEntry) {
+      setSocialOperationsFeed((prev) => [result.feedEntry!, ...prev]);
+    }
+
+    // Bidirectional sync to Project & Operations if linked
+    syncLinkedProjectForSocialStatus(result.item, payload.livePostUrl, payload.confirmationNote);
+
+    recordAuditLog({
+      domain: 'projects',
+      action: 'STATUS_CHANGE',
+      entityType: 'SocialMediaHub',
+      entityId: result.feedEntry?.eventCode || 'EVT_SOCIAL_PUBLISHED',
+      summary: `Published "${result.item.title}" (${result.item.contentType}) on ${result.item.platform}`,
+      previousValue: 'Ready to Post (QC Confirmed)',
+      newValue: `Posted Successfully (${payload.livePostUrl})`,
+      severity: 'normal'
+    });
+
+    return { ok: true };
+  };
+
+  const updateClientMonthlyQuota = (
+    clientId: string,
+    videosQuota: number,
+    graphicsQuota: number
+  ) => {
+    setClientMonthlyQuotas((prev) => {
+      const exists = prev.some((q) => q.clientId === clientId);
+      if (exists) {
+        return prev.map((q) =>
+          q.clientId === clientId ? { ...q, videosQuota, graphicsQuota } : q
+        );
+      }
+      return [...prev, { clientId, videosQuota, graphicsQuota }];
+    });
+  };
+
   // AD CAMPAIGNS
   const addAdCampaign = (data: Omit<AdCampaign, 'id' | 'createdAt'>) => {
     const newCamp: AdCampaign = {
@@ -2541,6 +2811,9 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setRewardRedemptions(initialRewardRedemptions);
     setChatChannels(initialChatChannels);
     setChatMessages(initialChatMessages);
+    setSocialHubItemsRaw(createInitialSocialHubItems());
+    setClientMonthlyQuotas(initialClientMonthlyQuotas);
+    setSocialOperationsFeed(createInitialSocialOperationsFeed());
   };
 
   return (
@@ -2627,6 +2900,13 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deleteContentAsset,
         getContentAssetsByClient,
         getContentAssetsByStatus,
+        socialHubItems,
+        clientMonthlyQuotas,
+        socialOperationsFeed,
+        scheduleSocialHubItem,
+        advanceSocialHubItemStage,
+        publishSocialHubItem,
+        updateClientMonthlyQuota,
         adCampaigns,
         addAdCampaign,
         updateAdCampaign,

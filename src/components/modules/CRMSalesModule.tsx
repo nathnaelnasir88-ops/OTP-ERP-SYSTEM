@@ -23,7 +23,7 @@ import { useERP } from '../../context/ERPContext';
 import { LeadStage, Client, Lead } from '../../types';
 
 export const CRMSalesModule: React.FC = () => {
-  const { clients, leads, addClient, updateClient, addLead, updateLead, convertLeadToProject, employees } = useERP();
+  const { clients, leads, addClient, updateClient, addLead, updateLead, convertLeadToProject, employees, navigateTo } = useERP();
 
   const [activeTab, setActiveTab] = useState<'pipeline' | 'clients' | 'proposals'>('pipeline');
   const [showAddLeadModal, setShowAddLeadModal] = useState(false);
@@ -363,10 +363,18 @@ export const CRMSalesModule: React.FC = () => {
                         {client.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right space-x-3">
                       <button
+                        type="button"
+                        onClick={() => navigateTo('projects', client.id)}
+                        className="text-xs text-slate-900 hover:text-blue-700 font-semibold cursor-pointer"
+                      >
+                        Projects &amp; Operations
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setSelectedClientDetail(client)}
-                        className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                        className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
                       >
                         View Dossier
                       </button>
@@ -812,10 +820,22 @@ export const CRMSalesModule: React.FC = () => {
               )}
             </div>
 
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
+            <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
               <button
+                type="button"
+                onClick={() => {
+                  const id = selectedClientDetail.id;
+                  setSelectedClientDetail(null);
+                  navigateTo('projects', id);
+                }}
+                className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-900 font-semibold rounded-xl cursor-pointer"
+              >
+                Open Projects &amp; Operations
+              </button>
+              <button
+                type="button"
                 onClick={() => setSelectedClientDetail(null)}
-                className="px-4 py-2 bg-slate-900 text-white font-semibold rounded-xl"
+                className="px-4 py-2 bg-slate-900 text-white font-semibold rounded-xl cursor-pointer"
               >
                 Close
               </button>

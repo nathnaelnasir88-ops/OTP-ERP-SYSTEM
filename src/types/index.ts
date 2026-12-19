@@ -702,5 +702,60 @@ export interface ChatMessage {
   isEdited?: boolean;
 }
 
+export type SocialHubContentType = 'Video' | 'Graphic';
+
+export type SocialHubStageStatus =
+  | 'Pre-Production'
+  | 'Production'
+  | 'Post-Production'
+  | 'Ready to Post (QC Confirmed)'
+  | 'Posted Successfully';
+
+export interface SocialHubHandoffNote {
+  id: string;
+  stage: SocialHubStageStatus;
+  roleLabel: string;
+  actorName: string;
+  note: string;
+  timestamp: string;
+}
+
+export interface SocialHubItem {
+  id: string;
+  clientId: string;
+  linkedProjectId?: string;
+  title: string;
+  contentType: SocialHubContentType;
+  platform: SMMPlatform;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // e.g. "10:00 AM"
+  status: SocialHubStageStatus;
+  handoffNotes: SocialHubHandoffNote[];
+  livePostUrl?: string;
+  publishConfirmationNote?: string;
+  postedAt?: string;
+  postedBy?: string;
+  captionBrief?: string;
+}
+
+export interface ClientMonthlyQuota {
+  clientId: string;
+  videosQuota: number;
+  graphicsQuota: number;
+}
+
+export interface ClientOperationsFeedEntry {
+  id: string;
+  clientId: string;
+  itemId: string;
+  itemTitle: string;
+  contentType: SocialHubContentType;
+  eventCode: string;
+  summary: string;
+  actorName: string;
+  livePostUrl?: string;
+  timestamp: string;
+}
+
 
 

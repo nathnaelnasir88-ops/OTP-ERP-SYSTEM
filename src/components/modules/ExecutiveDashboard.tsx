@@ -14,7 +14,8 @@ import {
   ListTodo,
   Layers,
   Sparkles,
-  Wallet
+  Wallet,
+  Eye
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -38,6 +39,25 @@ import {
   REWARD_METHODS
 } from '../../utils/timeRewards';
 import { useAuth } from '../../context/AuthContext';
+import { UserRole } from '../../types';
+import { isExecutiveDashboardRole } from '../../utils/roleDashboards';
+import { RoleWorkspaceDashboard } from './dashboards/RoleWorkspaceDashboard';
+
+const DASHBOARD_PREVIEW_ROLES: UserRole[] = [
+  'Cinematographer',
+  'Video Editor',
+  'Content Developer (Video)',
+  'Graphic Designer',
+  'Social Media Manager',
+  'Production Supervisor',
+  'Finance Manager',
+  'Ads Specialist',
+  'Marketing Manager',
+  'Web Developer',
+  'Brand Strategist',
+  'HR Manager',
+  'Employee'
+];
 
 export const ExecutiveDashboard: React.FC = () => {
   const {
@@ -70,6 +90,24 @@ export const ExecutiveDashboard: React.FC = () => {
   const [statusMode, setStatusMode] = useState<'count' | 'percent'>('count');
   const [selectedDay, setSelectedDay] = useState<string>('Wed');
   const [trendPeriod, setTrendPeriod] = useState<'Daily' | 'Monthly'>('Daily');
+  const [adminPreviewRole, setAdminPreviewRole] = useState<UserRole | null>(null);
+
+  const realRole: UserRole = userProfile?.role || currentUser.role || 'Super Administrator';
+  const isSuperAdmin = realRole === 'Super Administrator';
+  const effectiveDashboardRole: UserRole =
+    isSuperAdmin && adminPreviewRole ? adminPreviewRole : realRole;
+
+  // Non-executive roles (or Super Admin previewing a role) get a tailored, logically scoped dashboard
+  if (!isExecutiveDashboardRole(effectiveDashboardRole)) {
+    return (
+      <RoleWorkspaceDashboard
+        activeRole={effectiveDashboardRole}
+        isSuperAdminPreview={isSuperAdmin && Boolean(adminPreviewRole)}
+        onChangePreviewRole={isSuperAdmin ? setAdminPreviewRole : undefined}
+        previewRoleOptions={DASHBOARD_PREVIEW_ROLES}
+      />
+    );
+  }
 
   // DERIVED METRICS
   const activeClientsCount = clients.filter((c) => c.status === 'Active').length;
@@ -127,7 +165,32 @@ export const ExecutiveDashboard: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isSuperAdmin && (
+            <div className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white border border-slate-200/80 shadow-2xs">
+              <Eye className="w-3.5 h-3.5 text-[#545454] shrink-0" />
+              <label htmlFor="dash-role-preview" className="sr-only">
+                Preview Role Dashboard
+              </label>
+              <select
+                id="dash-role-preview"
+                data-testid="dashboard-role-preview-select"
+                value={adminPreviewRole || '__executive__'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAdminPreviewRole(val === '__executive__' ? null : (val as UserRole));
+                }}
+                className="bg-transparent text-xs font-medium text-[#1d1d1f] focus:outline-hidden cursor-pointer"
+              >
+                <option value="__executive__">Executive View (All)</option>
+                {DASHBOARD_PREVIEW_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    Preview: {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             onClick={() => setCurrentModule('smm')}
             className="px-4 py-2.5 rounded-full text-xs font-medium bg-white hover:bg-[#ebedf0] text-[#1d1d1f] border border-slate-200/80 transition-all shadow-2xs cursor-pointer"
