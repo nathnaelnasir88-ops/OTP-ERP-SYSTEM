@@ -648,7 +648,7 @@ export const ExecutiveDashboard: React.FC = () => {
                 title="Open ERP Screen Time"
               >
                 <span className="w-2 h-2 rounded-full bg-[#1d7dfa]" />
-                <span>{formatDuration(myTimeRecord.todayActiveMinutes)} active</span>
+                <span>{formatDuration(myTimeRecord?.todayActiveMinutes || 0)} active</span>
               </button>
               <button
                 type="button"
@@ -657,7 +657,7 @@ export const ExecutiveDashboard: React.FC = () => {
                 title="Open ERP Screen Time"
               >
                 <span className="w-2 h-2 rounded-full bg-[#f73b9b]" />
-                <span>{formatDuration(myTimeRecord.todayPauseMinutes)} idle</span>
+                <span>{formatDuration(myTimeRecord?.todayPauseMinutes || 0)} idle</span>
               </button>
             </div>
 
@@ -759,7 +759,7 @@ export const ExecutiveDashboard: React.FC = () => {
               </div>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-xl sm:text-2xl font-mono tabular-nums font-semibold tracking-tight text-[#1d1d1f]">
-                  {formatDuration(myTimeRecord.weeklyActiveMinutes)}
+                  {formatDuration(myTimeRecord?.weeklyActiveMinutes || 0)}
                 </span>
               </div>
             </div>
@@ -773,7 +773,7 @@ export const ExecutiveDashboard: React.FC = () => {
               </div>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-xl sm:text-2xl font-mono tabular-nums font-semibold tracking-tight text-[#1d1d1f]">
-                  {formatDuration(myTimeRecord.totalPauseMinutes)}
+                  {formatDuration(myTimeRecord?.totalPauseMinutes || 0)}
                 </span>
               </div>
             </div>

@@ -9,13 +9,22 @@ import {
   onAuthStateChanged
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../services/firebase';
+import { auth, db } from '../services/firebase';
 import { UserProfile, UserRole, Department, ManagedUserAccount } from '../types';
 import { initialCurrentUser, initialManagedAccounts } from '../services/mockData';
+import {
+  isPlainObject,
+  isValidFirestoreDocId,
+  readLocalStorageJSON,
+  removeLocalStorageKey,
+  sanitizeFirestoreData,
+  writeLocalStorageJSON
+} from '../utils/safeStorage';
 
 interface AuthContextType {
   user: User | null;
   userProfile: UserProfile | null;
+  canSwitchRoles: boolean;
   loading: boolean;
   authError: string | null;
   clearAuthError: () => void;
@@ -43,8 +52,12 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_PROFILE_KEY = 'OTP_ERP_USER_PROFILE';
 const LOCAL_STORAGE_MEMBERS_KEY = 'OTP_ERP_MANAGED_MEMBERS';
+const LOCAL_STORAGE_IS_ADMIN_SESSION_KEY = 'OTP_ERP_SUPER_ADMIN_SESSION';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'nathnaelnasir88@gmail.com';
+
+const isValidUserProfile = (v: unknown): v is UserProfile =>
+  isPlainObject(v) && typeof v.id === 'string' && typeof v.fullName === 'string' && typeof v.role === 'string';
 
 const resolveDefaultRoleForEmail = (email?: string | null): { role: UserRole; department: Department } => {
   if (email && email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
@@ -55,16 +68,35 @@ const resolveDefaultRoleForEmail = (email?: string | null): { role: UserRole; de
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_PROFILE_KEY);
-    return saved ? JSON.parse(saved) : initialCurrentUser;
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(() =>
+    readLocalStorageJSON<UserProfile>(LOCAL_STORAGE_PROFILE_KEY, initialCurrentUser, isValidUserProfile)
+  );
+  const [canSwitchRoles, setCanSwitchRoles] = useState<boolean>(() => {
+    const savedProfile = readLocalStorageJSON<UserProfile>(
+      LOCAL_STORAGE_PROFILE_KEY,
+      initialCurrentUser,
+      isValidUserProfile
+    );
+    const savedAdminFlag = readLocalStorageJSON<boolean>(
+      LOCAL_STORAGE_IS_ADMIN_SESSION_KEY,
+      savedProfile.role === 'Super Administrator'
+    );
+    return Boolean(savedAdminFlag || savedProfile.role === 'Super Administrator');
   });
-  const [managedAccounts, setManagedAccounts] = useState<ManagedUserAccount[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_MEMBERS_KEY);
-    return saved ? JSON.parse(saved) : initialManagedAccounts;
-  });
-  const [loading, setLoading] = useState<boolean>(true);
+  const [managedAccounts, setManagedAccounts] = useState<ManagedUserAccount[]>(() =>
+    readLocalStorageJSON<ManagedUserAccount[]>(LOCAL_STORAGE_MEMBERS_KEY, initialManagedAccounts)
+  );
+  const [loading, setLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const persistSessionProfile = (profile: UserProfile, isAdminSession?: boolean) => {
+    setUserProfile(profile);
+    writeLocalStorageJSON(LOCAL_STORAGE_PROFILE_KEY, profile);
+    if (typeof isAdminSession === 'boolean') {
+      setCanSwitchRoles(isAdminSession);
+      writeLocalStorageJSON(LOCAL_STORAGE_IS_ADMIN_SESSION_KEY, isAdminSession);
+    }
+  };
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -81,8 +113,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               isBootstrapAdmin && existing.role !== 'Super Administrator'
                 ? { ...existing, role: 'Super Administrator', department: 'Management' }
                 : existing;
-            setUserProfile(resolvedProfile);
-            localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(resolvedProfile));
+            persistSessionProfile(resolvedProfile, resolvedProfile.role === 'Super Administrator');
           } else {
             const defaults = resolveDefaultRoleForEmail(firebaseUser.email);
             const newProfile: UserProfile = {
@@ -98,20 +129,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               createdAt: new Date().toISOString()
             };
             try {
-              await setDoc(userDocRef, newProfile);
+              await setDoc(userDocRef, sanitizeFirestoreData(newProfile));
             } catch (err) {
               console.warn('Could not write user profile to Firestore (using local):', err);
             }
-            setUserProfile(newProfile);
-            localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(newProfile));
+            persistSessionProfile(newProfile, newProfile.role === 'Super Administrator');
           }
         } catch (err) {
           console.warn('Firestore fetch failed, using fallback profile:', err);
         }
       } else {
-        const saved = localStorage.getItem(LOCAL_STORAGE_PROFILE_KEY);
+        const saved = readLocalStorageJSON<UserProfile | null>(
+          LOCAL_STORAGE_PROFILE_KEY,
+          null,
+          (v): v is UserProfile | null => v === null || isValidUserProfile(v)
+        );
         if (!saved) {
-          setUserProfile(initialCurrentUser);
+          persistSessionProfile(initialCurrentUser, initialCurrentUser.role === 'Super Administrator');
         }
       }
       setLoading(false);
@@ -169,13 +203,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
 
       try {
-        await setDoc(userDocRef, profile, { merge: true });
+        await setDoc(userDocRef, sanitizeFirestoreData(profile), { merge: true });
       } catch (e) {
         console.warn('Firestore write warning:', e);
       }
 
-      setUserProfile(profile);
-      localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(profile));
+      persistSessionProfile(profile, profile.role === 'Super Administrator');
     } catch (error: any) {
       console.error('Google Sign-In Error:', error);
       setAuthError(error.message || 'Failed to sign in with Google');
@@ -214,8 +247,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             status: matched.status === 'Active' ? 'Active' : 'Inactive',
             createdAt: matched.createdAt
           };
-          setUserProfile(profile);
-          localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(profile));
+          persistSessionProfile(profile, profile.role === 'Super Administrator');
           setLoading(false);
           return;
         } else {
@@ -232,8 +264,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
           if (snap.exists()) {
             const profile = snap.data() as UserProfile;
-            setUserProfile(profile);
-            localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(profile));
+            persistSessionProfile(profile, profile.role === 'Super Administrator');
           }
         } catch (e) {
           console.warn('Firestore fetch failed:', e);
@@ -281,13 +312,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       };
 
       try {
-        await setDoc(doc(db, 'users', firebaseUser.uid), profile);
+        await setDoc(doc(db, 'users', firebaseUser.uid), sanitizeFirestoreData(profile));
       } catch (e) {
         console.warn('Firestore write warning:', e);
       }
 
-      setUserProfile(profile);
-      localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(profile));
+      persistSessionProfile(profile, profile.role === 'Super Administrator');
     } catch (error: any) {
       console.error('Registration Error:', error);
       setAuthError(error.message || 'Registration failed');
@@ -307,7 +337,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setUser(null);
       setUserProfile(null);
-      localStorage.removeItem(LOCAL_STORAGE_PROFILE_KEY);
+      setCanSwitchRoles(false);
+      removeLocalStorageKey(LOCAL_STORAGE_PROFILE_KEY);
+      removeLocalStorageKey(LOCAL_STORAGE_IS_ADMIN_SESSION_KEY);
       setLoading(false);
     }
   };
@@ -318,16 +350,19 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       ...initialCurrentUser,
       ...custom
     };
-    setUserProfile(profile);
-    localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(profile));
+    persistSessionProfile(profile, profile.role === 'Super Administrator');
   };
 
-  // 6. Role Switcher for active session (Super Admin testing only)
+  // 6. Role Switcher for active session (Super Admin RBAC testing — keeps switch-back privilege)
   const updateUserRole = (role: UserRole) => {
     if (!userProfile) return;
+    if (userProfile.role === 'Super Administrator') {
+      setCanSwitchRoles(true);
+      writeLocalStorageJSON(LOCAL_STORAGE_IS_ADMIN_SESSION_KEY, true);
+    }
     const updated = { ...userProfile, role };
     setUserProfile(updated);
-    localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(updated));
+    writeLocalStorageJSON(LOCAL_STORAGE_PROFILE_KEY, updated);
   };
 
   // 7. Update User's Own Profile (Employees can edit own name, phone, bio, avatar)
@@ -340,18 +375,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     const updated: UserProfile = { ...userProfile, ...safeUpdates };
     setUserProfile(updated);
-    localStorage.setItem(LOCAL_STORAGE_PROFILE_KEY, JSON.stringify(updated));
+    writeLocalStorageJSON(LOCAL_STORAGE_PROFILE_KEY, updated);
 
     // Sync in managed accounts roster
     setManagedAccounts((prev) => {
       const next = prev.map((a) => (a.id === updated.id ? { ...a, ...safeUpdates } : a));
-      localStorage.setItem(LOCAL_STORAGE_MEMBERS_KEY, JSON.stringify(next));
+      writeLocalStorageJSON(LOCAL_STORAGE_MEMBERS_KEY, next);
       return next;
     });
 
-    if (auth.currentUser) {
+    if (auth.currentUser && isValidFirestoreDocId(userProfile.id)) {
       try {
-        await setDoc(doc(db, 'users', userProfile.id), safeUpdates, { merge: true });
+        await setDoc(doc(db, 'users', userProfile.id), sanitizeFirestoreData(safeUpdates), { merge: true });
       } catch (e) {
         console.warn('Firestore update profile warning:', e);
       }
@@ -372,9 +407,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const nextAccounts = [newMember, ...managedAccounts];
     setManagedAccounts(nextAccounts);
-    localStorage.setItem(LOCAL_STORAGE_MEMBERS_KEY, JSON.stringify(nextAccounts));
+    writeLocalStorageJSON(LOCAL_STORAGE_MEMBERS_KEY, nextAccounts);
 
-    if (auth.currentUser) {
+    if (auth.currentUser && isValidFirestoreDocId(newId)) {
       try {
         const userDoc: UserProfile = {
           id: newId,
@@ -391,7 +426,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           status: 'Active',
           createdAt: newMember.createdAt
         };
-        await setDoc(doc(db, 'users', newId), userDoc);
+        await setDoc(doc(db, 'users', newId), sanitizeFirestoreData(userDoc));
       } catch (err) {
         console.warn('Could not persist new member to Firestore:', err);
       }
@@ -403,10 +438,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const updateMemberByAdmin = async (id: string, updates: Partial<ManagedUserAccount>) => {
     const nextAccounts = managedAccounts.map((acc) => (acc.id === id ? { ...acc, ...updates } : acc));
     setManagedAccounts(nextAccounts);
-    localStorage.setItem(LOCAL_STORAGE_MEMBERS_KEY, JSON.stringify(nextAccounts));
-    if (auth.currentUser) {
+    writeLocalStorageJSON(LOCAL_STORAGE_MEMBERS_KEY, nextAccounts);
+    if (auth.currentUser && isValidFirestoreDocId(id)) {
       try {
-        await setDoc(doc(db, 'users', id), updates, { merge: true });
+        await setDoc(doc(db, 'users', id), sanitizeFirestoreData(updates), { merge: true });
       } catch (e) {
         console.warn('Could not update member in Firestore:', e);
       }
@@ -416,7 +451,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const removeMemberByAdmin = async (id: string) => {
     const nextAccounts = managedAccounts.filter((acc) => acc.id !== id);
     setManagedAccounts(nextAccounts);
-    localStorage.setItem(LOCAL_STORAGE_MEMBERS_KEY, JSON.stringify(nextAccounts));
+    writeLocalStorageJSON(LOCAL_STORAGE_MEMBERS_KEY, nextAccounts);
   };
 
   return (
@@ -424,6 +459,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       value={{
         user,
         userProfile,
+        canSwitchRoles,
         loading,
         authError,
         clearAuthError,

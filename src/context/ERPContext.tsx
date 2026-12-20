@@ -43,6 +43,12 @@ import {
   createThemeForEra
 } from '../utils/eraSystems';
 import {
+  isValidFirestoreDocId,
+  readLocalStorageJSON,
+  sanitizeFirestoreData,
+  writeLocalStorageJSON
+} from '../utils/safeStorage';
+import {
   initialCurrentUser,
   initialSettings,
   defaultBrandTheme,
@@ -430,141 +436,104 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [activeSubSection, setActiveSubSection] = useState<string>('default');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Core Data Stores
-  const [settings, setSettings] = useState<SystemSettings>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_settings`);
-    return saved ? JSON.parse(saved) : initialSettings;
-  });
+  // Core Data Stores (crash-proof localStorage hydration)
+  const [settings, setSettings] = useState<SystemSettings>(() =>
+    readLocalStorageJSON<SystemSettings>(`${LOCAL_STORAGE_KEY}_settings`, initialSettings)
+  );
 
-  const [clients, setClients] = useState<Client[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_clients`);
-    return saved ? JSON.parse(saved) : initialClients;
-  });
+  const [clients, setClients] = useState<Client[]>(() =>
+    readLocalStorageJSON<Client[]>(`${LOCAL_STORAGE_KEY}_clients`, initialClients)
+  );
 
-  const [leads, setLeads] = useState<Lead[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_leads`);
-    return saved ? JSON.parse(saved) : initialLeads;
-  });
+  const [leads, setLeads] = useState<Lead[]>(() =>
+    readLocalStorageJSON<Lead[]>(`${LOCAL_STORAGE_KEY}_leads`, initialLeads)
+  );
 
   const [projects, setProjects] = useState<Project[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_projects`);
-    const parsed: Project[] = saved ? JSON.parse(saved) : initialProjects;
+    const parsed = readLocalStorageJSON<Project[]>(`${LOCAL_STORAGE_KEY}_projects`, initialProjects);
     return parsed.map((p) => ensureProjectWorkflow(p));
   });
 
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_tasks`);
-    return saved ? JSON.parse(saved) : initialTasks;
-  });
+  const [tasks, setTasks] = useState<Task[]>(() =>
+    readLocalStorageJSON<Task[]>(`${LOCAL_STORAGE_KEY}_tasks`, initialTasks)
+  );
 
-  const [contentAssets, setContentAssets] = useState<ContentAsset[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_content`);
-    return saved ? JSON.parse(saved) : initialContentAssets;
-  });
+  const [contentAssets, setContentAssets] = useState<ContentAsset[]>(() =>
+    readLocalStorageJSON<ContentAsset[]>(`${LOCAL_STORAGE_KEY}_content`, initialContentAssets)
+  );
 
-  const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_campaigns`);
-    return saved ? JSON.parse(saved) : initialAdCampaigns;
-  });
+  const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>(() =>
+    readLocalStorageJSON<AdCampaign[]>(`${LOCAL_STORAGE_KEY}_campaigns`, initialAdCampaigns)
+  );
 
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_transactions`);
-    return saved ? JSON.parse(saved) : initialTransactions;
-  });
+  const [transactions, setTransactions] = useState<Transaction[]>(() =>
+    readLocalStorageJSON<Transaction[]>(`${LOCAL_STORAGE_KEY}_transactions`, initialTransactions)
+  );
 
-  const [invoices, setInvoices] = useState<Invoice[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_invoices`);
-    return saved ? JSON.parse(saved) : initialInvoices;
-  });
+  const [invoices, setInvoices] = useState<Invoice[]>(() =>
+    readLocalStorageJSON<Invoice[]>(`${LOCAL_STORAGE_KEY}_invoices`, initialInvoices)
+  );
 
-  const [employees, setEmployees] = useState<Employee[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_employees`);
-    return saved ? JSON.parse(saved) : initialEmployees;
-  });
+  const [employees, setEmployees] = useState<Employee[]>(() =>
+    readLocalStorageJSON<Employee[]>(`${LOCAL_STORAGE_KEY}_employees`, initialEmployees)
+  );
 
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_pos`);
-    return saved ? JSON.parse(saved) : initialPurchaseOrders;
-  });
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() =>
+    readLocalStorageJSON<PurchaseOrder[]>(`${LOCAL_STORAGE_KEY}_pos`, initialPurchaseOrders)
+  );
 
-  const [assets, setAssets] = useState<Asset[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_assets`);
-    return saved ? JSON.parse(saved) : initialAssets;
-  });
+  const [assets, setAssets] = useState<Asset[]>(() =>
+    readLocalStorageJSON<Asset[]>(`${LOCAL_STORAGE_KEY}_assets`, initialAssets)
+  );
 
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_leaves`);
-    return saved ? JSON.parse(saved) : initialLeaveRequests;
-  });
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(() =>
+    readLocalStorageJSON<LeaveRequest[]>(`${LOCAL_STORAGE_KEY}_leaves`, initialLeaveRequests)
+  );
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_notifications`);
-    return saved ? JSON.parse(saved) : initialNotifications;
-  });
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    readLocalStorageJSON<NotificationItem[]>(`${LOCAL_STORAGE_KEY}_notifications`, initialNotifications)
+  );
 
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_audit_logs`);
-    return saved ? JSON.parse(saved) : initialAuditLogs;
-  });
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
+    readLocalStorageJSON<AuditLogEntry[]>(`${LOCAL_STORAGE_KEY}_audit_logs`, initialAuditLogs)
+  );
 
-  // Time Spent & Logical Reward Points Engine State
-  const [rewardConfig, setRewardConfig] = useState<RewardConfig>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_reward_config`);
-      return saved ? { ...defaultRewardConfig, ...JSON.parse(saved) } : defaultRewardConfig;
-    } catch {
-      return defaultRewardConfig;
-    }
-  });
+  // ERP Screen Time & Legacy Config State
+  const [rewardConfig, setRewardConfig] = useState<RewardConfig>(() =>
+    readLocalStorageJSON<RewardConfig>(`${LOCAL_STORAGE_KEY}_reward_config`, defaultRewardConfig)
+  );
 
-  const [userTimeRewards, setUserTimeRewards] = useState<UserTimeRewardRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_user_time_rewards`);
-      return saved ? JSON.parse(saved) : initialUserTimeRewards;
-    } catch {
-      return initialUserTimeRewards;
-    }
-  });
+  const [userTimeRewards, setUserTimeRewards] = useState<UserTimeRewardRecord[]>(() =>
+    readLocalStorageJSON<UserTimeRewardRecord[]>(
+      `${LOCAL_STORAGE_KEY}_user_time_rewards`,
+      initialUserTimeRewards,
+      (v): v is UserTimeRewardRecord[] => Array.isArray(v) && v.length > 0
+    )
+  );
 
-  const [rewardCatalog, setRewardCatalog] = useState<RewardCatalogItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_reward_catalog`);
-      return saved ? JSON.parse(saved) : initialRewardCatalog;
-    } catch {
-      return initialRewardCatalog;
-    }
-  });
+  const [rewardCatalog, setRewardCatalog] = useState<RewardCatalogItem[]>(() =>
+    readLocalStorageJSON<RewardCatalogItem[]>(`${LOCAL_STORAGE_KEY}_reward_catalog`, initialRewardCatalog)
+  );
 
-  const [rewardRedemptions, setRewardRedemptions] = useState<RewardRedemption[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_reward_redemptions`);
-      return saved ? JSON.parse(saved) : initialRewardRedemptions;
-    } catch {
-      return initialRewardRedemptions;
-    }
-  });
+  const [rewardRedemptions, setRewardRedemptions] = useState<RewardRedemption[]>(() =>
+    readLocalStorageJSON<RewardRedemption[]>(`${LOCAL_STORAGE_KEY}_reward_redemptions`, initialRewardRedemptions)
+  );
 
   const [isTimeRewardsModalOpen, setIsTimeRewardsModalOpen] = useState(false);
   const [isSessionActive, setIsSessionActive] = useState(true);
 
   // Real-Time Team Chat & Communications State
-  const [chatChannels, setChatChannels] = useState<ChatChannel[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_chat_channels`);
-      return saved ? JSON.parse(saved) : initialChatChannels;
-    } catch {
-      return initialChatChannels;
-    }
-  });
+  const [chatChannels, setChatChannels] = useState<ChatChannel[]>(() =>
+    readLocalStorageJSON<ChatChannel[]>(
+      `${LOCAL_STORAGE_KEY}_chat_channels`,
+      initialChatChannels,
+      (v): v is ChatChannel[] => Array.isArray(v) && v.length > 0
+    )
+  );
 
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_chat_messages`);
-      return saved ? JSON.parse(saved) : initialChatMessages;
-    } catch {
-      return initialChatMessages;
-    }
-  });
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
+    readLocalStorageJSON<ChatMessage[]>(`${LOCAL_STORAGE_KEY}_chat_messages`, initialChatMessages)
+  );
 
   const [activeChatChannelId, setActiveChatChannelId] = useState<string>('ch-general');
   const [isChatSocketConnected, setIsChatSocketConnected] = useState<boolean>(false);
@@ -573,41 +542,31 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const broadcastChannelRef = React.useRef<BroadcastChannel | null>(null);
 
   // Social Media Hub State (Synced with Project & Operations)
-  const [socialHubItemsRaw, setSocialHubItemsRaw] = useState<SocialHubItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_social_hub_items`);
-      return saved ? JSON.parse(saved) : createInitialSocialHubItems();
-    } catch {
-      return createInitialSocialHubItems();
-    }
-  });
+  const [socialHubItemsRaw, setSocialHubItemsRaw] = useState<SocialHubItem[]>(() =>
+    readLocalStorageJSON<SocialHubItem[]>(
+      `${LOCAL_STORAGE_KEY}_social_hub_items`,
+      createInitialSocialHubItems()
+    )
+  );
 
-  const [clientMonthlyQuotas, setClientMonthlyQuotas] = useState<ClientMonthlyQuota[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_social_hub_quotas`);
-      return saved ? JSON.parse(saved) : initialClientMonthlyQuotas;
-    } catch {
-      return initialClientMonthlyQuotas;
-    }
-  });
+  const [clientMonthlyQuotas, setClientMonthlyQuotas] = useState<ClientMonthlyQuota[]>(() =>
+    readLocalStorageJSON<ClientMonthlyQuota[]>(
+      `${LOCAL_STORAGE_KEY}_social_hub_quotas`,
+      initialClientMonthlyQuotas
+    )
+  );
 
-  const [socialOperationsFeed, setSocialOperationsFeed] = useState<ClientOperationsFeedEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_social_hub_feed`);
-      return saved ? JSON.parse(saved) : createInitialSocialOperationsFeed();
-    } catch {
-      return createInitialSocialOperationsFeed();
-    }
-  });
+  const [socialOperationsFeed, setSocialOperationsFeed] = useState<ClientOperationsFeedEntry[]>(() =>
+    readLocalStorageJSON<ClientOperationsFeedEntry[]>(
+      `${LOCAL_STORAGE_KEY}_social_hub_feed`,
+      createInitialSocialOperationsFeed()
+    )
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(`${LOCAL_STORAGE_KEY}_social_hub_items`, JSON.stringify(socialHubItemsRaw));
-      localStorage.setItem(`${LOCAL_STORAGE_KEY}_social_hub_quotas`, JSON.stringify(clientMonthlyQuotas));
-      localStorage.setItem(`${LOCAL_STORAGE_KEY}_social_hub_feed`, JSON.stringify(socialOperationsFeed));
-    } catch (e) {
-      console.warn('Failed to persist Social Media Hub state:', e);
-    }
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_social_hub_items`, socialHubItemsRaw);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_social_hub_quotas`, clientMonthlyQuotas);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_social_hub_feed`, socialOperationsFeed);
   }, [socialHubItemsRaw, clientMonthlyQuotas, socialOperationsFeed]);
 
   // Live-derived Social Media Hub items automatically reflecting any Project & Operations updates
@@ -638,24 +597,16 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   }, [socialHubItemsRaw, projects]);
 
-  // Appearance & Brand Studio State
-  const [theme, setTheme] = useState<BrandThemeConfig>(() => {
-    try {
-      const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_theme`);
-      return saved ? { ...defaultBrandTheme, ...JSON.parse(saved) } : defaultBrandTheme;
-    } catch {
-      return defaultBrandTheme;
-    }
-  });
+  // Clean OTP default theme (Brand UI Studio removed — prevents stale localStorage era lock-in)
+  const [theme, setTheme] = useState<BrandThemeConfig>(defaultBrandTheme);
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
 
-  // Apply CSS custom variables, era styles and theme persistence across the entire system
+  // Ensure standard OTP CSS variables are cleanly applied on boot
   useEffect(() => {
     try {
-      localStorage.setItem(`${LOCAL_STORAGE_KEY}_theme`, JSON.stringify(theme));
-      applyEraToDocument(theme);
-    } catch (e) {
-      console.warn('Failed to persist theme:', e);
+      applyEraToDocument(defaultBrandTheme);
+    } catch {
+      // ignore non-DOM environments
     }
   }, [theme]);
 
@@ -783,29 +734,29 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, [isFirebaseConnected, isCloudAuthenticated]);
 
-  // Save to persistent storage automatically
+  // Save to persistent storage automatically (QuotaExceeded-safe)
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_settings`, JSON.stringify(settings));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_clients`, JSON.stringify(clients));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_leads`, JSON.stringify(leads));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_projects`, JSON.stringify(projects));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_tasks`, JSON.stringify(tasks));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_content`, JSON.stringify(contentAssets));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_campaigns`, JSON.stringify(adCampaigns));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_transactions`, JSON.stringify(transactions));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_invoices`, JSON.stringify(invoices));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_employees`, JSON.stringify(employees));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_pos`, JSON.stringify(purchaseOrders));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_assets`, JSON.stringify(assets));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_leaves`, JSON.stringify(leaveRequests));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_notifications`, JSON.stringify(notifications));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_audit_logs`, JSON.stringify(auditLogs));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_reward_config`, JSON.stringify(rewardConfig));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_user_time_rewards`, JSON.stringify(userTimeRewards));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_reward_catalog`, JSON.stringify(rewardCatalog));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_reward_redemptions`, JSON.stringify(rewardRedemptions));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_chat_channels`, JSON.stringify(chatChannels));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_chat_messages`, JSON.stringify(chatMessages));
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_settings`, settings);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_clients`, clients);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_leads`, leads);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_projects`, projects);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_tasks`, tasks);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_content`, contentAssets);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_campaigns`, adCampaigns);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_transactions`, transactions);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_invoices`, invoices);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_employees`, employees);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_pos`, purchaseOrders);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_assets`, assets);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_leaves`, leaveRequests);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_notifications`, notifications);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_audit_logs`, auditLogs);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_reward_config`, rewardConfig);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_user_time_rewards`, userTimeRewards);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_reward_catalog`, rewardCatalog);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_reward_redemptions`, rewardRedemptions);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_chat_channels`, chatChannels);
+    writeLocalStorageJSON(`${LOCAL_STORAGE_KEY}_chat_messages`, chatMessages);
   }, [
     settings,
     clients,
@@ -851,13 +802,15 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       };
     }
 
-    // 2. WebSocket connection to authoritative Express server (/ws/chat)
+    // 2. WebSocket connection to authoritative Express server (/ws/chat) with bounded retries
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let isUnmounted = false;
+    let reconnectAttempts = 0;
+    const MAX_WS_RETRIES = 3;
 
     const connectWebSocket = () => {
-      if (isUnmounted || typeof window === 'undefined') return;
+      if (isUnmounted || typeof window === 'undefined' || reconnectAttempts >= MAX_WS_RETRIES) return;
       try {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws/chat`;
@@ -866,14 +819,9 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         ws.onopen = () => {
           if (isUnmounted) return;
+          reconnectAttempts = 0;
           setIsChatSocketConnected(true);
-          let activeProfile = currentUser;
-          try {
-            const saved = localStorage.getItem('OTP_ERP_USER_PROFILE');
-            if (saved) activeProfile = JSON.parse(saved);
-          } catch {
-            // fallback
-          }
+          const activeProfile = readLocalStorageJSON<UserProfile>('OTP_ERP_USER_PROFILE', currentUser);
           ws?.send(
             JSON.stringify({
               type: 'user:join',
@@ -940,7 +888,11 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ws.onclose = () => {
           if (isUnmounted) return;
           setIsChatSocketConnected(false);
-          reconnectTimer = setTimeout(connectWebSocket, 3500);
+          reconnectAttempts += 1;
+          if (reconnectAttempts < MAX_WS_RETRIES) {
+            const backoffMs = 3000 * Math.pow(2, reconnectAttempts - 1);
+            reconnectTimer = setTimeout(connectWebSocket, backoffMs);
+          }
         };
 
         ws.onerror = () => {
@@ -1090,9 +1042,9 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Helper method: Sync individual doc to Firestore ONLY when Firebase Auth user is signed in
   const syncDocToFirestore = async (collectionName: string, docId: string, data: any) => {
-    if (!isFirebaseConnected || !auth.currentUser) return;
+    if (!isFirebaseConnected || !auth.currentUser || !isValidFirestoreDocId(docId)) return;
     try {
-      const sanitized = JSON.parse(JSON.stringify(data));
+      const sanitized = sanitizeFirestoreData(data);
       await setDoc(doc(db, collectionName, docId), sanitized, { merge: true });
     } catch (error) {
       console.warn(`Firestore sync note (${collectionName}/${docId}):`, error);
@@ -3424,7 +3376,7 @@ export const ERPProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setTheme(defaultBrandTheme);
     setClients(initialClients);
     setLeads(initialLeads);
-    setProjects(initialProjects);
+    setProjects(initialProjects.map((p) => ensureProjectWorkflow(p)));
     setTasks(initialTasks);
     setContentAssets(initialContentAssets);
     setAdCampaigns(initialAdCampaigns);

@@ -60,9 +60,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onToggleSidebar }) => {
     isCloudAuthenticated
   } = useERP();
 
-  const { userProfile, updateUserRole, logout, loginWithGoogle } = useAuth();
+  const { userProfile, canSwitchRoles, updateUserRole, logout, loginWithGoogle } = useAuth();
   const activeRole = userProfile?.role || currentUser.role || 'Super Administrator';
   const isSuperAdmin = activeRole === 'Super Administrator';
+  const showRoleSwitcher = isSuperAdmin || canSwitchRoles;
 
   const activeUserId = userProfile?.id || currentUser.id || 'usr-1';
   const myTimeRecord =
@@ -327,11 +328,16 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onToggleSidebar }) => {
 
         {/* Role Switcher / Indicator Pill */}
         <div className="relative" ref={roleMenuRef}>
-          {isSuperAdmin ? (
+          {showRoleSwitcher ? (
             <button
               type="button"
+              data-testid="role-switcher-btn"
               onClick={() => setShowRoleMenu(!showRoleMenu)}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 transition-colors text-xs cursor-pointer border border-slate-200"
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-colors text-xs cursor-pointer border ${
+                !isSuperAdmin
+                  ? 'bg-[#FCB713]/20 hover:bg-[#FCB713]/30 border-[#FCB713]'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200'
+              }`}
               aria-label="Switch User Role"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-[#545454]" />
@@ -352,7 +358,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onToggleSidebar }) => {
             </div>
           )}
 
-          {isSuperAdmin && showRoleMenu && (
+          {showRoleSwitcher && showRoleMenu && (
             <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 p-2 overflow-hidden">
               <div className="px-3 py-2 border-b border-slate-100 text-[11px] font-medium text-slate-500 flex items-center justify-between">
                 <span>Switch Role (Test RBAC)</span>

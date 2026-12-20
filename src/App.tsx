@@ -22,11 +22,12 @@ import { ReportsModule } from './components/modules/ReportsModule';
 import { SettingsModule } from './components/modules/SettingsModule';
 import { ChatModule } from './components/modules/ChatModule';
 import { ScreenTimeModal } from './components/common/ScreenTimeModal';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 const SIDEBAR_COLLAPSE_KEY = 'OTP_ERP_SIDEBAR_COLLAPSED';
 
 const MainContent: React.FC = () => {
-  const { currentModule, theme } = useERP();
+  const { currentModule } = useERP();
   const { userProfile, loading } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -68,7 +69,7 @@ const MainContent: React.FC = () => {
 
   return (
     <div
-      data-era={theme.era || 'cognify-bento'}
+      data-era="cognify-bento"
       className="min-h-screen erp-app-container bg-[#f3f4f6] font-sans antialiased flex transition-colors duration-300 print:bg-white"
     >
       {/* Persistent Collapsible Desktop Left Sidebar + Mobile Drawer */}
@@ -108,10 +109,12 @@ const MainContent: React.FC = () => {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <ERPProvider>
-        <MainContent />
-      </ERPProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <ERPProvider>
+          <MainContent />
+        </ERPProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
